@@ -22,7 +22,7 @@ export default function GoalsScreen() {
     setError("");
     try {
       const res = await goalApi.list();
-      setRawGoals(res.data ?? []);
+      setRawGoals((res.data ?? []).filter((g) => !g.isDeleted));
     } catch (err: any) {
       setError(err?.message || "Failed to load goals");
     } finally {

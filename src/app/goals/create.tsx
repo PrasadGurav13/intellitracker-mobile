@@ -35,7 +35,7 @@ export default function CreateGoalScreen() {
     exerciseApi
       .list()
       .then((res) => {
-        const list = res.data ?? [];
+        const list = (res.data ?? []).filter((e) => !e.isDeleted);
         setExercises(list);
         if (list.length > 0) setSelectedExercise(list[0]);
       })

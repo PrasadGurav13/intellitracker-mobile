@@ -27,7 +27,7 @@ export default function CreateWorkoutScreen() {
       .list()
       .then((res) => {
         if (!mounted) return;
-        const list = res.data ?? [];
+        const list = (res.data ?? []).filter((e) => !e.isDeleted);
         setAvailableExercises(list);
         if (list.length > 0) {
           setExercises([{ exerciseId: list[0].id, name: list[0].name, sets: [{ weight: 60, reps: 10 }] }]);

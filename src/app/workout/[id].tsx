@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChevronLeft, MoreHorizontal } from 'lucide-react-native';
+import { ChevronLeft, Edit3 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useRouter, useLocalSearchParams } from 'expo-router';
 import { workoutApi, WorkoutItem } from '../../lib/api';
 import { computeWorkoutStats, formatVolume } from '../../lib/formatters';
 
@@ -28,9 +28,11 @@ export default function WorkoutDetailScreen() {
     }
   }, [id]);
 
-  useEffect(() => {
-    loadWorkout();
-  }, [loadWorkout]);
+  useFocusEffect(
+    useCallback(() => {
+      loadWorkout();
+    }, [loadWorkout])
+  );
 
   if (loading) {
     return (
@@ -88,8 +90,8 @@ export default function WorkoutDetailScreen() {
               <Text style={styles.headerSubtitle}>{fullDateLabel} • {stats.formattedDuration}</Text>
             </View>
             
-            <TouchableOpacity style={styles.iconBtn}>
-              <MoreHorizontal size={24} color="#94A3B8" />
+            <TouchableOpacity style={styles.iconBtn} onPress={() => router.push(`/workout/edit/${workout.id}` as any)}>
+              <Edit3 size={22} color="#94A3B8" />
             </TouchableOpacity>
           </View>
 

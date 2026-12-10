@@ -23,8 +23,8 @@ export default function ProfileScreen() {
         workoutApi.list(),
         goalApi.list(),
       ]);
-      setWorkouts(wRes.data ?? []);
-      setGoals(gRes.data ?? []);
+      setWorkouts((wRes.data ?? []).filter((w) => !w.isDeleted));
+      setGoals((gRes.data ?? []).filter((g) => !g.isDeleted));
     } catch {
       // Keep cached user on transient errors
     } finally {

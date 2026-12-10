@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl, Modal, Pressable } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl, Modal, Pressable, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Search, X } from 'lucide-react-native';
+import { Plus, Search, X } from 'lucide-react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { exerciseApi, ExerciseItem } from '../../lib/api';
 import { getCategoryMeta } from '../../lib/formatters';
@@ -14,6 +14,10 @@ export default function ExerciseLibraryScreen() {
   const [exercises, setExercises] = useState<ExerciseItem[]>([]);
   const [selectedExercise, setSelectedExercise] = useState<ExerciseItem | null>(null);
   const [query, setQuery] = useState("");
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newCategory, setNewCategory] = useState("Chest");
+  const [creating, setCreating] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
@@ -24,7 +28,7 @@ export default function ExerciseLibraryScreen() {
     setError("");
     try {
       const res = await exerciseApi.list();
-      setExercises(res.data ?? []);
+      setExercises((res.data ?? []).filter((e) => !e.isDeleted));
     } catch (err: any) {
       setError(err?.message || "Failed to load exercises");
     } finally {
@@ -32,6 +36,27 @@ export default function ExerciseLibraryScreen() {
       setRefreshing(false);
     }
   }, []);
+
+  const handleCreateExercise = async () => {
+    const trimmed = newName.trim();
+    if (trimmed.length < 2) {
+      Alert.alert("Invalid Name", "Exercise name must be at least 2 characters.");
+      return;
+    }
+    setCreating(true);
+    try {
+      const res = await exerciseApi.create({ name: trimmed, category: newCategory });
+      if (res.data) {
+        setExercises((prev) => [...prev, res.data]);
+      }
+      setNewName("");
+      setShowCreateModal(false);
+    } catch (err: any) {
+      Alert.alert("Create Failed", err?.message || "Could not create exercise");
+    } finally {
+      setCreating(false);
+    }
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -66,8 +91,23 @@ export default function ExerciseLibraryScreen() {
         >
         
         {/* Header */}
-        <View style={styles.header}>
+        <View style={[styles.header, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
           <Text style={styles.headerTitle}>Exercise Library</Text>
+          <TouchableOpacity
+            onPress={() => setShowCreateModal(true)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              backgroundColor: '#4F46E5',
+              paddingHorizontal: 14,
+              paddingVertical: 8,
+              borderRadius: 20,
+            }}
+          >
+            <Plus size={16} color="#FFF" />
+            <Text style={{ color: '#FFF', fontSize: 13, fontWeight: '700' }}>Add</Text>
+          </TouchableOpacity>
         </View>
 
         {/* Search */}
@@ -232,6 +272,79 @@ export default function ExerciseLibraryScreen() {
             </View>
           </View>
         )}
+      </Modal>
+
+      {/* Create Exercise modal */}
+      <Modal visible={showCreateModal} transparent animationType="slide" statusBarTranslucent onRequestClose={() => setShowCreateModal(false)}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowCreateModal(false)} />
+          <View style={styles.modalContent}>
+            <View style={styles.modalHandle} />
+            <View style={styles.modalHeaderRow}>
+              <Text style={styles.modalTitle}>New Exercise</Text>
+              <TouchableOpacity onPress={() => setShowCreateModal(false)} style={{ padding: 4 }}>
+                <X size={24} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={{ fontSize: 13, fontWeight: '600', color: '#94A3B8', marginBottom: 8 }}>Exercise Name</Text>
+            <TextInput
+              style={{
+                height: 48,
+                paddingHorizontal: 14,
+                borderRadius: 12,
+                backgroundColor: '#0F172A',
+                borderWidth: 1,
+                borderColor: 'rgba(248,250,252,0.1)',
+                color: '#F8FAFC',
+                fontSize: 15,
+                marginBottom: 16,
+              }}
+              value={newName}
+              onChangeText={setNewName}
+              placeholder="e.g. Incline Dumbbell Press"
+              placeholderTextColor="#64748B"
+            />
+
+            <Text style={{ fontSize: 13, fontWeight: '600', color: '#94A3B8', marginBottom: 8 }}>Category</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 24 }}>
+              {CATEGORY_NAMES.map((cat) => {
+                const active = newCategory === cat;
+                return (
+                  <TouchableOpacity
+                    key={cat}
+                    onPress={() => setNewCategory(cat)}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: 12,
+                      backgroundColor: active ? 'rgba(79,70,229,0.25)' : '#0F172A',
+                      borderWidth: 1,
+                      borderColor: active ? '#4F46E5' : 'rgba(248,250,252,0.08)',
+                    }}
+                  >
+                    <Text style={{ color: active ? '#F8FAFC' : '#94A3B8', fontSize: 13, fontWeight: '600' }}>
+                      {cat}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity onPress={() => setShowCreateModal(false)} style={styles.closeBtn}>
+                <Text style={styles.closeBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleCreateExercise}
+                disabled={creating}
+                style={[styles.addBtn, creating && { opacity: 0.6 }]}
+              >
+                <Text style={styles.addBtnText}>{creating ? 'Saving...' : 'Create'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
       </Modal>
     </>
   );

@@ -23,7 +23,7 @@ export default function WorkoutsScreen() {
     setError("");
     try {
       const res = await workoutApi.list();
-      setWorkouts(res.data ?? []);
+      setWorkouts((res.data ?? []).filter((w) => !w.isDeleted));
     } catch (err: any) {
       setError(err?.message || "Failed to load workouts");
     } finally {

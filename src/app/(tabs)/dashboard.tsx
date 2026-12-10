@@ -26,8 +26,8 @@ export default function DashboardScreen() {
     setError('');
     try {
       const [wRes, gRes] = await Promise.all([workoutApi.list(), goalApi.list()]);
-      setWorkouts(wRes.data ?? []);
-      setGoals(gRes.data ?? []);
+      setWorkouts((wRes.data ?? []).filter((w) => !w.isDeleted));
+      setGoals((gRes.data ?? []).filter((g) => !g.isDeleted));
     } catch (err: any) {
       setError(err?.message || 'Failed to load dashboard');
     } finally {

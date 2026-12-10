@@ -55,6 +55,7 @@ export interface ExerciseItem {
   id: number;
   name: string;
   category?: string | null;
+  isDeleted?: boolean;
   createdAt?: string;
 }
 
@@ -77,6 +78,7 @@ export interface WorkoutItem {
   userId: number;
   date: string;
   notes?: string | null;
+  isDeleted?: boolean;
   exercises?: WorkoutExerciseItem[];
 }
 
@@ -91,6 +93,7 @@ export interface GoalItem {
   targetValue: number;
   currentValue: number;
   completed: boolean;
+  isDeleted?: boolean;
   createdAt?: string;
 }
 
