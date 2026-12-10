@@ -5,10 +5,17 @@ import { StyleSheet, Text, View } from 'react-native';
 import { NumberSelector } from '../../components/ui/NumberSelector';
 import { PrimaryButton } from '../../components/ui/PrimaryButton';
 import { StepHeader } from '../../components/ui/StepHeader';
+import { useOnboarding } from '../../context/OnboardingContext';
 
 export default function OnboardingAge() {
   const router = useRouter();
-  const [age, setAge] = useState(27);
+  const { data, setAge: saveAge } = useOnboarding();
+  const [age, setAge] = useState(data.age);
+
+  const handleContinue = () => {
+    saveAge(age);
+    router.push('/onboarding/height');
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -32,7 +39,7 @@ export default function OnboardingAge() {
         </View>
 
         <View style={styles.footer}>
-          <PrimaryButton label="Continue" onPress={() => router.push('/onboarding/height')} />
+          <PrimaryButton label="Continue" onPress={handleContinue} />
         </View>
       </View>
     </SafeAreaView>

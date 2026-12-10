@@ -1,47 +1,71 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, MoreHorizontal } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-
-const detailExercises = [
-  {
-    name: "Bench Press", sets: [
-      { set: 1, weight: 80, reps: 10, done: true },
-      { set: 2, weight: 90, reps: 8, done: true },
-      { set: 3, weight: 100, reps: 6, done: true },
-      { set: 4, weight: 100, reps: 5, done: true },
-    ]
-  },
-  {
-    name: "Incline DB Press", sets: [
-      { set: 1, weight: 32, reps: 12, done: true },
-      { set: 2, weight: 36, reps: 10, done: true },
-      { set: 3, weight: 36, reps: 9, done: true },
-    ]
-  },
-  {
-    name: "Cable Fly", sets: [
-      { set: 1, weight: 20, reps: 15, done: true },
-      { set: 2, weight: 22, reps: 12, done: true },
-      { set: 3, weight: 22, reps: 11, done: true },
-    ]
-  },
-  {
-    name: "Tricep Pushdown", sets: [
-      { set: 1, weight: 35, reps: 14, done: true },
-      { set: 2, weight: 40, reps: 12, done: true },
-      { set: 3, weight: 40, reps: 10, done: true },
-    ]
-  },
-];
+import { workoutApi, WorkoutItem } from '../../lib/api';
+import { computeWorkoutStats, formatVolume } from '../../lib/formatters';
 
 export default function WorkoutDetailScreen() {
   const router = useRouter();
-  const { id } = useLocalSearchParams();
-  
-  const totalSets = detailExercises.reduce((a, e) => a + e.sets.length, 0);
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const [workout, setWorkout] = useState<WorkoutItem | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadWorkout = useCallback(async () => {
+    if (!id) return;
+    setLoading(true);
+    setError('');
+    try {
+      const res = await workoutApi.getById(id);
+      setWorkout(res.data);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to load workout');
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    loadWorkout();
+  }, [loadWorkout]);
+
+  if (loading) {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
+        <ActivityIndicator size="large" color="#4F46E5" />
+      </View>
+    );
+  }
+
+  if (error || !workout) {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center', padding: 24 }]}>
+        <Text style={{ color: '#EF4444', marginBottom: 16 }}>{error || 'Workout not found'}</Text>
+        <TouchableOpacity onPress={() => router.back()}>
+          <Text style={{ color: '#4F46E5', fontWeight: '700' }}>Go Back</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const stats = computeWorkoutStats(workout);
+  const detailExercises = (workout.exercises ?? []).map((ex) => ({
+    id: ex.id,
+    name: ex.exercise?.name || `Exercise #${ex.exerciseId}`,
+    sets: (ex.sets ?? []).map((s, idx) => ({
+      set: idx + 1,
+      weight: s.weightKg ?? 0,
+      reps: s.reps ?? 0,
+    })),
+  }));
+  const fullDateLabel = new Date(workout.date).toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
 
   return (
     <View style={styles.container}>
@@ -60,8 +84,8 @@ export default function WorkoutDetailScreen() {
             </TouchableOpacity>
             
             <View style={styles.headerTitleBox}>
-              <Text style={styles.headerTitle}>Upper Body Push</Text>
-              <Text style={styles.headerSubtitle}>December 11, 2026 • 52 minutes</Text>
+              <Text style={styles.headerTitle}>{stats.title}</Text>
+              <Text style={styles.headerSubtitle}>{fullDateLabel} • {stats.formattedDuration}</Text>
             </View>
             
             <TouchableOpacity style={styles.iconBtn}>
@@ -72,10 +96,10 @@ export default function WorkoutDetailScreen() {
           {/* Stats Grid */}
           <View style={styles.statsGrid}>
             {[
-              { label: "Exercises", value: "4", color: "#4F46E5" },
-              { label: "Total Sets", value: String(totalSets), color: "#8B5CF6" },
-              { label: "Volume", value: "7.6k", color: "#22C55E" },
-              { label: "Duration", value: "52m", color: "#F97316" },
+              { label: "Exercises", value: String(stats.exerciseCount), color: "#4F46E5" },
+              { label: "Total Sets", value: String(stats.totalSets), color: "#8B5CF6" },
+              { label: "Volume", value: formatVolume(stats.totalVolumeKg).replace(' kg', ''), color: "#22C55E" },
+              { label: "Duration", value: stats.formattedDuration.replace(' min', 'm'), color: "#F97316" },
             ].map(s => (
               <View key={s.label} style={styles.statBox}>
                 <Text style={[styles.statValue, { color: s.color }]}>{s.value}</Text>
@@ -86,14 +110,14 @@ export default function WorkoutDetailScreen() {
         </LinearGradient>
 
         {/* Notes */}
-        <View style={styles.section}>
-          <View style={styles.notesBox}>
-            <Text style={styles.notesEmoji}>🤔</Text>
-            <Text style={styles.notesText}>
-              Felt strong today. Increased bench weight from last session. Focus on keeping elbows at 45°.
-            </Text>
+        {workout.notes ? (
+          <View style={styles.section}>
+            <View style={styles.notesBox}>
+              <Text style={styles.notesEmoji}>🤔</Text>
+              <Text style={styles.notesText}>{workout.notes}</Text>
+            </View>
           </View>
-        </View>
+        ) : null}
 
         {/* Exercise List */}
         <View style={styles.section}>

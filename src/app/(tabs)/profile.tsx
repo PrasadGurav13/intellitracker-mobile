@@ -1,23 +1,90 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronRight, Edit3, User } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-
-const stats = [
-  { label: "Workouts", value: "48" },
-  { label: "Total Sets", value: "864" },
-  { label: "Volume", value: "380k" },
-  { label: "Streak", value: "12 days" },
-];
+import { useAuth } from '../../context/AuthContext';
+import { goalApi, GoalItem, workoutApi, WorkoutItem } from '../../lib/api';
+import { computeWorkoutStats, formatGoalDisplay } from '../../lib/formatters';
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const { user, refreshUser } = useAuth();
+  const [workouts, setWorkouts] = useState<WorkoutItem[]>([]);
+  const [goals, setGoals] = useState<GoalItem[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadData = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    try {
+      const [, wRes, gRes] = await Promise.all([
+        refreshUser(),
+        workoutApi.list(),
+        goalApi.list(),
+      ]);
+      setWorkouts(wRes.data ?? []);
+      setGoals(gRes.data ?? []);
+    } catch {
+      // Keep cached user on transient errors
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshUser]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
+
+  const { stats, bmiValue, bmiStatus } = useMemo(() => {
+    let totalSets = 0;
+    let totalVol = 0;
+    for (const w of workouts) {
+      const s = computeWorkoutStats(w);
+      totalSets += s.totalSets;
+      totalVol += s.totalVolumeKg;
+    }
+    const volLabel = totalVol >= 1000 ? `${Math.round(totalVol / 1000)}k` : String(totalVol);
+
+    const h = user?.profile?.heightCm;
+    const wKg = user?.profile?.weightKg;
+    let bmi = '—';
+    let status = 'N/A';
+    if (h && wKg && h > 0) {
+      const val = wKg / Math.pow(h / 100, 2);
+      bmi = val.toFixed(1);
+      status = val < 18.5 ? 'Underweight' : val < 25 ? 'Normal' : val < 30 ? 'Overweight' : 'Obese';
+    }
+
+    return {
+      stats: [
+        { label: "Workouts", value: String(workouts.length) },
+        { label: "Total Sets", value: String(totalSets) },
+        { label: "Volume", value: volLabel },
+        { label: "Goals", value: String(goals.length) },
+      ],
+      bmiValue: bmi,
+      bmiStatus: status,
+    };
+  }, [workouts, goals, user]);
+
+  const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || 'Athlete';
+  const initials = [user?.firstName?.[0], user?.lastName?.[0]].filter(Boolean).join('').toUpperCase() || 'IT';
+  const expLevel = user?.profile?.experienceLevel
+    ? user.profile.experienceLevel.charAt(0).toUpperCase() + user.profile.experienceLevel.slice(1)
+    : 'Beginner';
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => loadData(true)} tintColor="#4F46E5" />
+        }
+      >
         {/* Header */}
         <LinearGradient
           colors={['rgba(79,70,229,0.2)', 'transparent']}
@@ -34,17 +101,17 @@ export default function ProfileScreen() {
           <View style={styles.profileInfo}>
             <View style={styles.avatarContainer}>
               <View style={styles.avatarBg}>
-                <Text style={styles.avatarText}>AJ</Text>
+                <Text style={styles.avatarText}>{initials}</Text>
               </View>
               <View style={styles.statusBadge}>
                 <Text style={{color: 'white', fontSize: 10}}>✓</Text>
               </View>
             </View>
             <View style={styles.infoTextContainer}>
-              <Text style={styles.nameText}>Alex Johnson</Text>
-              <Text style={styles.emailText}>alex@example.com</Text>
+              <Text style={styles.nameText}>{fullName}</Text>
+              <Text style={styles.emailText}>{user?.email || ''}</Text>
               <View style={styles.levelBadge}>
-                <Text style={styles.levelBadgeText}>🏋️ Intermediate Lifter</Text>
+                <Text style={styles.levelBadgeText}>🏋️ {expLevel} Lifter</Text>
               </View>
             </View>
           </View>
@@ -68,9 +135,9 @@ export default function ProfileScreen() {
           <View style={styles.card}>
             <View style={styles.statsRow}>
               {[
-                { label: "Age", value: "27 yrs" },
-                { label: "Height", value: "178 cm" },
-                { label: "Weight", value: "82 kg" },
+                { label: "Age", value: user?.profile?.age ? `${user.profile.age} yrs` : "—" },
+                { label: "Height", value: user?.profile?.heightCm ? `${user.profile.heightCm} cm` : "—" },
+                { label: "Weight", value: user?.profile?.weightKg ? `${user.profile.weightKg} kg` : "—" },
               ].map(s => (
                 <View key={s.label} style={styles.statCol}>
                   <Text style={styles.physStatValue}>{s.value}</Text>
@@ -81,8 +148,8 @@ export default function ProfileScreen() {
             <View style={styles.divider} />
             <View style={styles.statsRow}>
               {[
-                { label: "BMI", value: "25.9", status: "Normal" },
-                { label: "Experience", value: "2.5 yrs", status: "Intermediate" },
+                { label: "BMI", value: bmiValue, status: bmiStatus },
+                { label: "Experience", value: expLevel, status: "Active" },
               ].map(s => (
                 <View key={s.label} style={styles.statCol}>
                   <Text style={styles.physStatValue2}>{s.value}</Text>
@@ -99,11 +166,20 @@ export default function ProfileScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Fitness Goals</Text>
           <View style={styles.goalsWrap}>
-            {["💪 Build Strength", "🥩 Gain Muscle", "📈 Track PRs"].map(g => (
-              <View key={g} style={styles.goalChip}>
-                <Text style={styles.goalChipText}>{g}</Text>
+            {goals.length === 0 ? (
+              <View style={styles.goalChip}>
+                <Text style={styles.goalChipText}>No goals set yet</Text>
               </View>
-            ))}
+            ) : (
+              goals.slice(0, 4).map(g => {
+                const formatted = formatGoalDisplay(g);
+                return (
+                  <View key={g.id} style={styles.goalChip}>
+                    <Text style={styles.goalChipText}>{formatted.emoji} {formatted.name}</Text>
+                  </View>
+                );
+              })
+            )}
           </View>
         </View>
 

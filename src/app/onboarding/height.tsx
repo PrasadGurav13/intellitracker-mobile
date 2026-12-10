@@ -5,11 +5,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { NumberSelector } from '../../components/ui/NumberSelector';
 import { PrimaryButton } from '../../components/ui/PrimaryButton';
 import { StepHeader } from '../../components/ui/StepHeader';
+import { useOnboarding } from '../../context/OnboardingContext';
 
 export default function OnboardingHeight() {
   const router = useRouter();
-  const [cm, setCm] = useState(178);
+  const { data, setHeightCm } = useOnboarding();
+  const [cm, setCm] = useState(data.heightCm);
   const [unit, setUnit] = useState<'cm' | 'ft'>('cm');
+
+  const handleContinue = () => {
+    setHeightCm(cm);
+    router.push('/onboarding/weight');
+  };
 
   const feetVal = `${Math.floor(cm / 30.48)}'${Math.round((cm % 30.48) / 2.54)}"`;
 
@@ -49,7 +56,7 @@ export default function OnboardingHeight() {
         </View>
 
         <View style={styles.footer}>
-          <PrimaryButton label="Continue" onPress={() => router.push('/onboarding/weight')} />
+          <PrimaryButton label="Continue" onPress={handleContinue} />
         </View>
       </View>
     </SafeAreaView>

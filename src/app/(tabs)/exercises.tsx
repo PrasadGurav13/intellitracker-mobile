@@ -1,53 +1,69 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal, Pressable } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl, Modal, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Search, X, ChevronRight } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
+import { Search, X } from 'lucide-react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { exerciseApi, ExerciseItem } from '../../lib/api';
+import { getCategoryMeta } from '../../lib/formatters';
 
-const categories = [
-  { name: "Chest", emoji: "🦍", count: 42, color: "#4F46E5" },
-  { name: "Back", emoji: "🦇", count: 38, color: "#22C55E" },
-  { name: "Legs", emoji: "🦵", count: 56, color: "#F97316" },
-  { name: "Arms", emoji: "💪", count: 45, color: "#EF4444" },
-  { name: "Shoulders", emoji: "🥥", count: 32, color: "#8B5CF6" },
-  { name: "Core", emoji: "🍫", count: 64, color: "#14B8A6" },
-  { name: "Cardio", emoji: "🫀", count: 28, color: "#F43F5E" },
-  { name: "Full Body", emoji: "🔥", count: 15, color: "#EAB308" },
-];
-
-const exercises = [
-  { name: "Bench Press", muscle: "Pectoralis Major", category: "Chest", difficulty: "Intermediate", type: "Barbell", emoji: "🏋️‍♂️" },
-  { name: "Squat", muscle: "Quadriceps, Glutes", category: "Legs", difficulty: "Advanced", type: "Barbell", emoji: "🦵" },
-  { name: "Deadlift", muscle: "Hamstrings, Lower Back", category: "Back", difficulty: "Advanced", type: "Barbell", emoji: "🦍" },
-  { name: "Pull-up", muscle: "Latissimus Dorsi", category: "Back", difficulty: "Intermediate", type: "Bodyweight", emoji: "🦇" },
-  { name: "Overhead Press", muscle: "Deltoids", category: "Shoulders", difficulty: "Intermediate", type: "Barbell", emoji: "🥥" },
-  { name: "Bicep Curl", muscle: "Biceps Brachii", category: "Arms", difficulty: "Beginner", type: "Dumbbell", emoji: "💪" },
-  { name: "Tricep Extension", muscle: "Triceps Brachii", category: "Arms", difficulty: "Beginner", type: "Cable", emoji: "⚡" },
-  { name: "Leg Press", muscle: "Quadriceps", category: "Legs", difficulty: "Beginner", type: "Machine", emoji: "🏗️" },
-  { name: "Plank", muscle: "Rectus Abdominis", category: "Core", difficulty: "Beginner", type: "Bodyweight", emoji: "🍫" },
-];
-
-const difficultyColor = { 
-  Beginner: "#22C55E", 
-  Intermediate: "#F97316", 
-  Advanced: "#EF4444" 
-};
+const CATEGORY_NAMES = ['Chest', 'Back', 'Legs', 'Arms', 'Shoulders', 'Core', 'Cardio', 'Full Body'];
 
 export default function ExerciseLibraryScreen() {
   const router = useRouter();
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
-  const [selectedExercise, setSelectedExercise] = useState<typeof exercises[0] | null>(null);
+  const [exercises, setExercises] = useState<ExerciseItem[]>([]);
+  const [selectedExercise, setSelectedExercise] = useState<ExerciseItem | null>(null);
   const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+
+  const loadExercises = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setError("");
+    try {
+      const res = await exerciseApi.list();
+      setExercises(res.data ?? []);
+    } catch (err: any) {
+      setError(err?.message || "Failed to load exercises");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadExercises();
+    }, [loadExercises])
+  );
+
+  const categories = useMemo(() => {
+    return CATEGORY_NAMES.map((name) => {
+      const meta = getCategoryMeta(name);
+      const count = exercises.filter(
+        (e) => (e.category || '').toLowerCase() === name.toLowerCase()
+      ).length;
+      return { name, emoji: meta.emoji, color: meta.color, count };
+    });
+  }, [exercises]);
 
   const filtered = exercises.filter(e =>
-    (!activeCategory || e.category === activeCategory) &&
+    (!activeCategory || (e.category || '').toLowerCase() === activeCategory.toLowerCase()) &&
     (!query || e.name.toLowerCase().includes(query.toLowerCase()))
   );
 
   return (
     <>
       <SafeAreaView style={styles.container} edges={['top']}>
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={() => loadExercises(true)} tintColor="#4F46E5" />
+          }
+        >
         
         {/* Header */}
         <View style={styles.header}>
@@ -72,7 +88,7 @@ export default function ExerciseLibraryScreen() {
         </View>
 
         {/* Total count */}
-        <Text style={styles.countText}>500+ exercises in library</Text>
+        <Text style={styles.countText}>{exercises.length} exercises in library</Text>
 
         {/* Categories grid */}
         <View style={styles.categoriesGrid}>
@@ -106,35 +122,44 @@ export default function ExerciseLibraryScreen() {
         )}
 
         {/* Exercise list */}
+        {loading && exercises.length === 0 ? (
+          <View style={{ padding: 24, alignItems: 'center' }}>
+            <ActivityIndicator color="#4F46E5" />
+          </View>
+        ) : null}
+
+        {error ? (
+          <TouchableOpacity onPress={() => loadExercises()} style={{ padding: 16, alignItems: 'center' }}>
+            <Text style={{ color: '#EF4444' }}>{error} — Tap to retry</Text>
+          </TouchableOpacity>
+        ) : null}
+
         <View style={styles.listContainer}>
-          {filtered.map(ex => (
-            <TouchableOpacity
-              key={ex.name}
-              onPress={() => setSelectedExercise(ex)}
-              style={styles.exerciseRow}
-            >
-              <View style={styles.exEmojiBox}>
-                <Text style={styles.exEmoji}>{ex.emoji}</Text>
-              </View>
-
-              <View style={styles.exInfo}>
-                <Text style={styles.exName}>{ex.name}</Text>
-                <Text style={styles.exMuscle}>{ex.muscle}</Text>
-                <View style={styles.pillsRow}>
-                  <View style={[styles.pill, { backgroundColor: `${difficultyColor[ex.difficulty as keyof typeof difficultyColor]}20` }]}>
-                    <Text style={[styles.pillText, { color: difficultyColor[ex.difficulty as keyof typeof difficultyColor] }]}>
-                      {ex.difficulty}
-                    </Text>
+          {!loading && filtered.length === 0 ? (
+            <View style={{ padding: 24, alignItems: 'center' }}>
+              <Text style={{ color: '#94A3B8' }}>No exercises match your filter.</Text>
+            </View>
+          ) : (
+            filtered.map(ex => {
+              const meta = getCategoryMeta(ex.category);
+              return (
+                <TouchableOpacity
+                  key={ex.id}
+                  onPress={() => setSelectedExercise(ex)}
+                  style={styles.exerciseRow}
+                >
+                  <View style={styles.exEmojiBox}>
+                    <Text style={styles.exEmoji}>{meta.emoji}</Text>
                   </View>
-                  <View style={styles.pill}>
-                    <Text style={styles.pillText}>{ex.type}</Text>
-                  </View>
-                </View>
-              </View>
 
-              <ChevronRight size={20} color="#94A3B8" />
-            </TouchableOpacity>
-          ))}
+                  <View style={styles.exInfo}>
+                    <Text style={styles.exName}>{ex.name}</Text>
+                    <Text style={styles.exMuscle}>{ex.category || 'General'}</Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })
+          )}
         </View>
 
       </ScrollView>
@@ -151,18 +176,13 @@ export default function ExerciseLibraryScreen() {
 
               <View style={styles.modalHeaderRow}>
                 <View style={styles.modalEmojiBox}>
-                  <Text style={styles.modalEmoji}>{selectedExercise.emoji}</Text>
+                  <Text style={styles.modalEmoji}>{getCategoryMeta(selectedExercise.category).emoji}</Text>
                 </View>
                 <View style={styles.modalHeaderInfo}>
                   <Text style={styles.modalTitle}>{selectedExercise.name}</Text>
                   <View style={styles.pillsRow}>
-                    <View style={[styles.pill, { backgroundColor: `${difficultyColor[selectedExercise.difficulty as keyof typeof difficultyColor]}20` }]}>
-                      <Text style={[styles.pillText, { color: difficultyColor[selectedExercise.difficulty as keyof typeof difficultyColor] }]}>
-                        {selectedExercise.difficulty}
-                      </Text>
-                    </View>
                     <View style={styles.pill}>
-                      <Text style={styles.pillText}>{selectedExercise.type}</Text>
+                      <Text style={styles.pillText}>{selectedExercise.category || 'General'}</Text>
                     </View>
                   </View>
                 </View>
@@ -173,10 +193,8 @@ export default function ExerciseLibraryScreen() {
 
               <View style={styles.infoGrid}>
                 {[
-                  { label: "Primary Muscle", value: selectedExercise.muscle.split(", ")[0] },
-                  { label: "Category", value: selectedExercise.category },
-                  { label: "Equipment", value: selectedExercise.type },
-                  { label: "Difficulty", value: selectedExercise.difficulty },
+                  { label: "Category", value: selectedExercise.category || "General" },
+                  { label: "Exercise ID", value: `#${selectedExercise.id}` },
                 ].map(info => (
                   <View key={info.label} style={styles.infoBox}>
                     <Text style={styles.infoLabel}>{info.label}</Text>
@@ -200,7 +218,13 @@ export default function ExerciseLibraryScreen() {
                 <TouchableOpacity onPress={() => setSelectedExercise(null)} style={styles.closeBtn}>
                   <Text style={styles.closeBtnText}>Close</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.addBtn}>
+                <TouchableOpacity
+                  style={styles.addBtn}
+                  onPress={() => {
+                    setSelectedExercise(null);
+                    router.push('/workout/create');
+                  }}
+                >
                   <Text style={styles.addBtnText}>Add to Workout</Text>
                 </TouchableOpacity>
               </View>

@@ -1,37 +1,134 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Award, Bell, Calendar, ChevronRight, Dumbbell, Flame, Plus, Target, TrendingUp } from 'lucide-react-native';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View, Dimensions } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, Dimensions, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { VictoryArea, VictoryAxis, VictoryChart, VictoryScatter } from 'victory-native';
+import { useAuth } from '../../context/AuthContext';
+import { goalApi, GoalItem, workoutApi, WorkoutItem } from '../../lib/api';
+import { computeWorkoutStats, formatGoalDisplay, formatVolume } from '../../lib/formatters';
 
-const weeklyData = [
-  { day: "Mon", volume: 8200 }, { day: "Tue", volume: 0 },
-  { day: "Wed", volume: 11400 }, { day: "Thu", volume: 9800 },
-  { day: "Fri", volume: 13200 }, { day: "Sat", volume: 0 },
-  { day: "Sun", volume: 7600 },
-];
-
-const recentWorkouts = [
-  { name: "Upper Body Push", date: "Today", sets: 18, volume: "7,600 kg", duration: "52 min", emoji: "🏋️‍♂️" },
-  { name: "Leg Day", date: "Yesterday", sets: 22, volume: "13,200 kg", duration: "68 min", emoji: "🦵" },
-  { name: "Back & Biceps", date: "Dec 8", sets: 16, volume: "9,800 kg", duration: "45 min", emoji: "💪" },
-];
-
-const prs = [
-  { exercise: "Bench Press", weight: "110 kg", date: "Last week", color: "#4F46E5" },
-  { exercise: "Squat", weight: "145 kg", date: "2 weeks ago", color: "#8B5CF6" },
-  { exercise: "Deadlift", weight: "180 kg", date: "1 month ago", color: "#F97316" },
-];
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const PR_COLORS = ['#4F46E5', '#8B5CF6', '#F97316'];
 
 export default function DashboardScreen() {
   const router = useRouter();
+  const { user } = useAuth();
+  const [workouts, setWorkouts] = useState<WorkoutItem[]>([]);
+  const [goals, setGoals] = useState<GoalItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
 
-  // Find max volume for simple chart scaling
-  const maxVol = Math.max(...weeklyData.map(d => d.volume));
+  const loadData = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setError('');
+    try {
+      const [wRes, gRes] = await Promise.all([workoutApi.list(), goalApi.list()]);
+      setWorkouts(wRes.data ?? []);
+      setGoals(gRes.data ?? []);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to load dashboard');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
+
+  const {
+    latestWorkout,
+    thisWeekCount,
+    totalVolumeKg,
+    estimatedCalories,
+    weeklyData,
+    recentWorkouts,
+    prs,
+    activeGoals,
+  } = useMemo(() => {
+    const now = new Date();
+    const weekAgo = new Date(now);
+    weekAgo.setDate(now.getDate() - 6);
+    weekAgo.setHours(0, 0, 0, 0);
+
+    const dayVolumes: Record<string, number> = {
+      Mon: 0, Tue: 0, Wed: 0, Thu: 0, Fri: 0, Sat: 0, Sun: 0,
+    };
+
+    let weekCount = 0;
+    let totalVol = 0;
+    const prMap = new Map<string, { exercise: string; weight: number; date: string }>();
+
+    const enriched = workouts.map((w) => {
+      const stats = computeWorkoutStats(w);
+      totalVol += stats.totalVolumeKg;
+      const d = new Date(w.date);
+      if (d >= weekAgo) {
+        weekCount += 1;
+        const dayIndex = (d.getDay() + 6) % 7;
+        const dayLabel = DAYS[dayIndex];
+        dayVolumes[dayLabel] = (dayVolumes[dayLabel] || 0) + stats.totalVolumeKg;
+      }
+
+      for (const ex of w.exercises ?? []) {
+        const exName = ex.exercise?.name;
+        if (!exName) continue;
+        for (const s of ex.sets ?? []) {
+          if (s.weightKg && s.weightKg > 0) {
+            const existing = prMap.get(exName);
+            if (!existing || s.weightKg > existing.weight) {
+              prMap.set(exName, {
+                exercise: exName,
+                weight: s.weightKg,
+                date: stats.formattedDate,
+              });
+            }
+          }
+        }
+      }
+
+      return { workout: w, stats };
+    });
+
+    const prList = Array.from(prMap.values())
+      .sort((a, b) => b.weight - a.weight)
+      .slice(0, 3)
+      .map((p, idx) => ({
+        exercise: p.exercise,
+        weight: `${p.weight} kg`,
+        date: p.date,
+        color: PR_COLORS[idx % PR_COLORS.length],
+      }));
+
+    return {
+      latestWorkout: enriched[0] ?? null,
+      thisWeekCount: weekCount,
+      totalVolumeKg: totalVol,
+      estimatedCalories: Math.round(weekCount * 350 + totalVol * 0.02),
+      weeklyData: DAYS.map((day) => ({ day, volume: dayVolumes[day] || 0 })),
+      recentWorkouts: enriched.slice(0, 3),
+      prs: prList,
+      activeGoals: goals.filter((g) => !g.completed).slice(0, 2).map(formatGoalDisplay),
+    };
+  }, [workouts, goals]);
+
+  const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || 'Athlete';
 
   return (
     <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => loadData(true)} tintColor="#4F46E5" />
+        }
+      >
         {/* Header section with gradient background */}
         <LinearGradient
           colors={['rgba(79,70,229,0.2)', 'transparent']}
@@ -40,7 +137,7 @@ export default function DashboardScreen() {
           <View style={styles.headerTop}>
             <View>
               <Text style={styles.greeting}>Good morning 👋</Text>
-              <Text style={styles.name}>Alex Johnson</Text>
+              <Text style={styles.name}>{fullName}</Text>
             </View>
             <TouchableOpacity style={styles.bellBtn}>
               <Bell size={18} color="#94A3B8" />
@@ -56,8 +153,12 @@ export default function DashboardScreen() {
           >
             <View style={styles.heroCardTop}>
               <View>
-                <Text style={styles.heroCardLabel}>Today's Workout</Text>
-                <Text style={styles.heroCardTitle}>Upper Body Push</Text>
+                <Text style={styles.heroCardLabel}>
+                  {latestWorkout ? 'Latest Workout' : 'Ready to Train?'}
+                </Text>
+                <Text style={styles.heroCardTitle}>
+                  {latestWorkout ? latestWorkout.stats.title : 'Log your first workout'}
+                </Text>
               </View>
               <View style={styles.iconCircle}>
                 <Dumbbell size={20} color="#FFF" />
@@ -65,7 +166,18 @@ export default function DashboardScreen() {
             </View>
 
             <View style={styles.heroStatsRow}>
-              {[["18", "Sets"], ["52", "min"], ["7.6k", "kg"]].map(([val, label]) => (
+              {[
+                [latestWorkout ? String(latestWorkout.stats.totalSets) : '0', 'Sets'],
+                [latestWorkout ? latestWorkout.stats.formattedDuration.replace(' min', '') : '0', 'min'],
+                [
+                  latestWorkout
+                    ? latestWorkout.stats.totalVolumeKg >= 1000
+                      ? `${(latestWorkout.stats.totalVolumeKg / 1000).toFixed(1)}k`
+                      : String(latestWorkout.stats.totalVolumeKg)
+                    : '0',
+                  'kg',
+                ],
+              ].map(([val, label]) => (
                 <View key={label}>
                   <Text style={styles.heroStatValue}>{val}</Text>
                   <Text style={styles.heroStatLabel}>{label}</Text>
@@ -73,18 +185,58 @@ export default function DashboardScreen() {
               ))}
             </View>
 
-            <TouchableOpacity style={styles.heroBtn} onPress={() => router.push('/workout/1')}>
-              <Text style={styles.heroBtnText}>View Workout →</Text>
+            <TouchableOpacity
+              style={styles.heroBtn}
+              onPress={() =>
+                latestWorkout
+                  ? router.push(`/workout/${latestWorkout.workout.id}`)
+                  : router.push('/workout/create')
+              }
+            >
+              <Text style={styles.heroBtnText}>
+                {latestWorkout ? 'View Workout →' : 'Start Workout →'}
+              </Text>
             </TouchableOpacity>
           </LinearGradient>
         </LinearGradient>
 
+        {loading && workouts.length === 0 ? (
+          <View style={{ padding: 24, alignItems: 'center' }}>
+            <ActivityIndicator color="#4F46E5" />
+          </View>
+        ) : null}
+
+        {error ? (
+          <TouchableOpacity
+            onPress={() => loadData()}
+            style={{
+              marginHorizontal: 24,
+              marginBottom: 16,
+              padding: 12,
+              borderRadius: 12,
+              backgroundColor: 'rgba(239,68,68,0.12)',
+              borderWidth: 1,
+              borderColor: 'rgba(239,68,68,0.3)',
+            }}
+          >
+            <Text style={{ color: '#EF4444', fontSize: 13, textAlign: 'center' }}>
+              {error} — Tap to retry
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+
         {/* Stats row */}
         <View style={styles.statsRow}>
           {[
-            { label: "This Week", value: "4", unit: "workouts", Icon: Calendar, color: "#4F46E5" },
-            { label: "Calories", value: "2,840", unit: "kcal", Icon: Flame, color: "#F97316" },
-            { label: "Volume", value: "38.6k", unit: "kg total", Icon: TrendingUp, color: "#22C55E" },
+            { label: "This Week", value: String(thisWeekCount), unit: "workouts", Icon: Calendar, color: "#4F46E5" },
+            { label: "Calories", value: estimatedCalories.toLocaleString(), unit: "kcal", Icon: Flame, color: "#F97316" },
+            {
+              label: "Volume",
+              value: totalVolumeKg >= 1000 ? `${(totalVolumeKg / 1000).toFixed(1)}k` : String(totalVolumeKg),
+              unit: "kg total",
+              Icon: TrendingUp,
+              color: "#22C55E",
+            },
           ].map(stat => (
             <View key={stat.label} style={styles.statBox}>
               <View style={styles.statBoxHeader}>
@@ -153,36 +305,46 @@ export default function DashboardScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Active Goals</Text>
-            <TouchableOpacity style={styles.seeAllBtn}>
+            <TouchableOpacity style={styles.seeAllBtn} onPress={() => router.push('/(tabs)/goals')}>
               <Text style={styles.seeAllText}>See all</Text>
               <ChevronRight size={14} color="#4F46E5" />
             </TouchableOpacity>
           </View>
 
           <View style={styles.goalsContainer}>
-            {[
-              { label: "Bench Press 120kg", progress: 92, current: "110kg", target: "120kg", color: "#4F46E5" },
-              { label: "20 workouts/month", progress: 65, current: "13", target: "20", color: "#22C55E" },
-            ].map(goal => (
-              <View key={goal.label} style={styles.goalCard}>
-                <View style={styles.goalTop}>
-                  <View style={styles.goalTitleRow}>
-                    <Target size={14} color={goal.color} />
-                    <Text style={styles.goalLabel}>{goal.label}</Text>
+            {activeGoals.length === 0 ? (
+              <TouchableOpacity
+                style={styles.goalCard}
+                onPress={() => router.push('/goals/create')}
+              >
+                <Text style={styles.goalDetail}>No active goals yet. Tap to create one.</Text>
+              </TouchableOpacity>
+            ) : (
+              activeGoals.map(goal => (
+                <TouchableOpacity
+                  key={goal.id}
+                  style={styles.goalCard}
+                  onPress={() => router.push(`/goals/${goal.id}`)}
+                >
+                  <View style={styles.goalTop}>
+                    <View style={styles.goalTitleRow}>
+                      <Target size={14} color={goal.color} />
+                      <Text style={styles.goalLabel}>{goal.name}</Text>
+                    </View>
+                    <Text style={[styles.goalProgressText, { color: goal.color }]}>{goal.progress}%</Text>
                   </View>
-                  <Text style={[styles.goalProgressText, { color: goal.color }]}>{goal.progress}%</Text>
-                </View>
 
-                <View style={styles.goalTrack}>
-                  <View style={[styles.goalFill, { width: `${goal.progress}%`, backgroundColor: goal.color }]} />
-                </View>
+                  <View style={styles.goalTrack}>
+                    <View style={[styles.goalFill, { width: `${goal.progress}%`, backgroundColor: goal.color }]} />
+                  </View>
 
-                <View style={styles.goalBottom}>
-                  <Text style={styles.goalDetail}>Current: {goal.current}</Text>
-                  <Text style={styles.goalDetail}>Target: {goal.target}</Text>
-                </View>
-              </View>
-            ))}
+                  <View style={styles.goalBottom}>
+                    <Text style={styles.goalDetail}>Current: {goal.current} {goal.unit}</Text>
+                    <Text style={styles.goalDetail}>Target: {goal.target} {goal.unit}</Text>
+                  </View>
+                </TouchableOpacity>
+              ))
+            )}
           </View>
         </View>
 
@@ -190,32 +352,43 @@ export default function DashboardScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Recent Workouts</Text>
-            <TouchableOpacity style={styles.seeAllBtn}>
+            <TouchableOpacity style={styles.seeAllBtn} onPress={() => router.push('/(tabs)/workouts')}>
               <Text style={styles.seeAllText}>See all</Text>
               <ChevronRight size={14} color="#4F46E5" />
             </TouchableOpacity>
           </View>
 
           <View style={styles.listContainer}>
-            {recentWorkouts.map((w, index) => (
-              <TouchableOpacity 
-                key={w.name} 
+            {recentWorkouts.length === 0 ? (
+              <TouchableOpacity
                 style={styles.listItem}
-                onPress={() => router.push(`/workout/${index + 1}`)}
+                onPress={() => router.push('/workout/create')}
               >
-                <View style={styles.emojiBox}>
-                  <Text style={styles.emojiText}>{w.emoji}</Text>
-                </View>
-                <View style={styles.listBody}>
-                  <Text style={styles.listTitle}>{w.name}</Text>
-                  <Text style={styles.listSubtitle}>{w.date} • {w.sets} sets • {w.duration}</Text>
-                </View>
-                <View style={styles.listRight}>
-                  <Text style={styles.listValue}>{w.volume}</Text>
-                  <ChevronRight size={14} color="#94A3B8" />
-                </View>
+                <Text style={styles.listSubtitle}>No workouts logged yet. Tap to log your first session.</Text>
               </TouchableOpacity>
-            ))}
+            ) : (
+              recentWorkouts.map(({ workout, stats }) => (
+                <TouchableOpacity
+                  key={workout.id}
+                  style={styles.listItem}
+                  onPress={() => router.push(`/workout/${workout.id}`)}
+                >
+                  <View style={styles.emojiBox}>
+                    <Text style={styles.emojiText}>🏋️‍♂️</Text>
+                  </View>
+                  <View style={styles.listBody}>
+                    <Text style={styles.listTitle}>{stats.title}</Text>
+                    <Text style={styles.listSubtitle}>
+                      {stats.formattedDate} • {stats.totalSets} sets • {stats.formattedDuration}
+                    </Text>
+                  </View>
+                  <View style={styles.listRight}>
+                    <Text style={styles.listValue}>{formatVolume(stats.totalVolumeKg)}</Text>
+                    <ChevronRight size={14} color="#94A3B8" />
+                  </View>
+                </TouchableOpacity>
+              ))
+            )}
           </View>
         </View>
 
@@ -227,18 +400,24 @@ export default function DashboardScreen() {
           </View>
 
           <View style={styles.listContainer}>
-            {prs.map(pr => (
-              <View key={pr.exercise} style={styles.prItem}>
-                <View style={styles.prLeft}>
-                  <View style={[styles.prDot, { backgroundColor: pr.color }]} />
-                  <Text style={styles.prTitle}>{pr.exercise}</Text>
-                </View>
-                <View style={styles.prRight}>
-                  <Text style={[styles.prWeight, { color: pr.color }]}>{pr.weight}</Text>
-                  <Text style={styles.prDate}>{pr.date}</Text>
-                </View>
+            {prs.length === 0 ? (
+              <View style={styles.prItem}>
+                <Text style={styles.listSubtitle}>Log weighted sets to track your personal records.</Text>
               </View>
-            ))}
+            ) : (
+              prs.map(pr => (
+                <View key={pr.exercise} style={styles.prItem}>
+                  <View style={styles.prLeft}>
+                    <View style={[styles.prDot, { backgroundColor: pr.color }]} />
+                    <Text style={styles.prTitle}>{pr.exercise}</Text>
+                  </View>
+                  <View style={styles.prRight}>
+                    <Text style={[styles.prWeight, { color: pr.color }]}>{pr.weight}</Text>
+                    <Text style={styles.prDate}>{pr.date}</Text>
+                  </View>
+                </View>
+              ))
+            )}
           </View>
         </View>
 
@@ -247,12 +426,16 @@ export default function DashboardScreen() {
           <Text style={styles.sectionTitle}>Quick Actions</Text>
           <View style={styles.gridContainer}>
             {[
-              { label: "New Workout", icon: "🏋️‍♂️", screen: "workout-create" },
-              { label: "Browse Exercises", icon: "📚", screen: "exercise-library" },
-              { label: "Set a Goal", icon: "🎯", screen: "goals-create" },
-              { label: "View Progress", icon: "📈", screen: "goals-list" },
+              { label: "New Workout", icon: "🏋️‍♂️", route: "/workout/create" as const },
+              { label: "Browse Exercises", icon: "📚", route: "/(tabs)/exercises" as const },
+              { label: "Set a Goal", icon: "🎯", route: "/goals/create" as const },
+              { label: "View Progress", icon: "📈", route: "/(tabs)/goals" as const },
             ].map(action => (
-              <TouchableOpacity key={action.label} style={styles.gridItem}>
+              <TouchableOpacity
+                key={action.label}
+                style={styles.gridItem}
+                onPress={() => router.push(action.route)}
+              >
                 <Text style={styles.gridIcon}>{action.icon}</Text>
                 <Text style={styles.gridLabel}>{action.label}</Text>
               </TouchableOpacity>
@@ -263,7 +446,7 @@ export default function DashboardScreen() {
       </ScrollView>
 
       {/* FAB */}
-      <TouchableOpacity style={styles.fab}>
+      <TouchableOpacity style={styles.fab} onPress={() => router.push('/workout/create')}>
         <LinearGradient
           colors={['#4F46E5', '#6366F1']}
           style={styles.fabGradient}

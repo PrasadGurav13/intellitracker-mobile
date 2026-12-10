@@ -5,6 +5,8 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { PrimaryButton } from '../../components/ui/PrimaryButton';
 import { StepHeader } from '../../components/ui/StepHeader';
+import { useOnboarding } from '../../context/OnboardingContext';
+import type { ExperienceLevel } from '../../lib/api';
 
 const levels = [
   { id: 'beginner', label: 'Beginner', desc: 'Less than 1 year of training', emoji: '🌱', color: '#22C55E' },
@@ -15,7 +17,15 @@ const levels = [
 
 export default function OnboardingExperience() {
   const router = useRouter();
-  const [selected, setSelected] = useState('intermediate');
+  const { data, setExperienceLevel } = useOnboarding();
+  const [selected, setSelected] = useState<string>(data.experienceLevel);
+
+  const handleContinue = () => {
+    const mapped: ExperienceLevel =
+      selected === 'athlete' ? 'advanced' : (selected as ExperienceLevel);
+    setExperienceLevel(mapped);
+    router.push('/onboarding/goals');
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -65,7 +75,7 @@ export default function OnboardingExperience() {
         </ScrollView>
 
         <View style={styles.footer}>
-          <PrimaryButton label="Continue" onPress={() => router.push('/onboarding/goals')} />
+          <PrimaryButton label="Continue" onPress={handleContinue} />
         </View>
       </View>
     </SafeAreaView>

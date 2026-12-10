@@ -1,31 +1,48 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal, KeyboardAvoidingView, Platform, Pressable } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal, KeyboardAvoidingView, Platform, Pressable, ActivityIndicator, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronDown, Dumbbell, Trash2, Plus, X, Clock } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
+import { exerciseApi, ExerciseItem, workoutApi } from '../../lib/api';
 
-// Initial state data
-const initialExercises = [
-  {
-    name: "Bench Press",
-    sets: [
-      { weight: 80, reps: 10 },
-      { weight: 90, reps: 8 },
-    ]
-  }
-];
-
-const availableExercises = [
-  "Bench Press", "Squat", "Deadlift", "Shoulder Press", 
-  "Incline DB Press", "Pull-ups", "Barbell Row", "Cable Fly"
-];
+interface DraftExercise {
+  exerciseId: number;
+  name: string;
+  sets: Array<{ weight: number; reps: number }>;
+}
 
 export default function CreateWorkoutScreen() {
   const router = useRouter();
   const [workoutName, setWorkoutName] = useState("Evening Workout");
-  const [exercises, setExercises] = useState(initialExercises);
+  const [exercises, setExercises] = useState<DraftExercise[]>([]);
+  const [availableExercises, setAvailableExercises] = useState<ExerciseItem[]>([]);
+  const [loadingExercises, setLoadingExercises] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [notes, setNotes] = useState("");
   const [showPicker, setShowPicker] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    exerciseApi
+      .list()
+      .then((res) => {
+        if (!mounted) return;
+        const list = res.data ?? [];
+        setAvailableExercises(list);
+        if (list.length > 0) {
+          setExercises([{ exerciseId: list[0].id, name: list[0].name, sets: [{ weight: 60, reps: 10 }] }]);
+        }
+      })
+      .catch(() => {
+        // Leave empty if offline
+      })
+      .finally(() => {
+        if (mounted) setLoadingExercises(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const handleAddSet = (exIndex: number) => {
     const updated = [...exercises];
@@ -56,9 +73,37 @@ export default function CreateWorkoutScreen() {
     setExercises(updated);
   };
 
-  const handleAddExercise = (name: string) => {
-    setExercises([...exercises, { name, sets: [{ weight: 0, reps: 0 }] }]);
+  const handleAddExercise = (ex: ExerciseItem) => {
+    setExercises([...exercises, { exerciseId: ex.id, name: ex.name, sets: [{ weight: 0, reps: 0 }] }]);
     setShowPicker(false);
+  };
+
+  const handleSave = async () => {
+    if (exercises.length === 0) {
+      Alert.alert('Add Exercise', 'Please add at least one exercise to save your workout.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const combinedNotes = [workoutName.trim(), notes.trim()].filter(Boolean).join('\n');
+      await workoutApi.create({
+        date: new Date().toISOString(),
+        notes: combinedNotes || undefined,
+        exercises: exercises.map((ex) => ({
+          exerciseId: ex.exerciseId,
+          sets: ex.sets.map((s) => ({
+            weightKg: s.weight,
+            reps: s.reps,
+          })),
+        })),
+      });
+      router.back();
+    } catch (err: any) {
+      Alert.alert('Save Failed', err?.message || 'Could not save workout');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -75,8 +120,8 @@ export default function CreateWorkoutScreen() {
               <ChevronDown size={28} color="#94A3B8" />
             </TouchableOpacity>
             
-            <TouchableOpacity style={styles.saveBtn} onPress={() => router.back()}>
-              <Text style={styles.saveBtnText}>Save</Text>
+            <TouchableOpacity style={[styles.saveBtn, saving && { opacity: 0.6 }]} onPress={handleSave} disabled={saving}>
+              <Text style={styles.saveBtnText}>{saving ? 'Saving...' : 'Save'}</Text>
             </TouchableOpacity>
           </View>
 
@@ -197,15 +242,23 @@ export default function CreateWorkoutScreen() {
               </TouchableOpacity>
             </View>
             <ScrollView showsVerticalScrollIndicator={false}>
-              {availableExercises.map(ex => (
-                <TouchableOpacity 
-                  key={ex} 
-                  style={styles.modalItem}
-                  onPress={() => handleAddExercise(ex)}
-                >
-                  <Text style={styles.modalItemText}>{ex}</Text>
-                </TouchableOpacity>
-              ))}
+              {loadingExercises ? (
+                <View style={{ padding: 24, alignItems: 'center' }}>
+                  <ActivityIndicator color="#4F46E5" />
+                </View>
+              ) : availableExercises.length === 0 ? (
+                <Text style={{ color: '#94A3B8', padding: 16 }}>No exercises available in library.</Text>
+              ) : (
+                availableExercises.map(ex => (
+                  <TouchableOpacity
+                    key={ex.id}
+                    style={styles.modalItem}
+                    onPress={() => handleAddExercise(ex)}
+                  >
+                    <Text style={styles.modalItemText}>{ex.name}</Text>
+                  </TouchableOpacity>
+                ))
+              )}
             </ScrollView>
           </View>
         </View>

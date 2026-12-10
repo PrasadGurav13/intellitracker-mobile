@@ -1,36 +1,37 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, TouchableOpacity } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Mail, Lock, Eye, EyeOff, ChevronLeft, Zap } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Input } from '../../components/ui/Input';
 import { PrimaryButton } from '../../components/ui/PrimaryButton';
+import { useAuth } from '../../context/AuthContext';
 
 export default function LoginScreen() {
   const router = useRouter();
+  const { signIn } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
     setError('');
-    if (!email || !password) {
+    if (!email.trim() || !password) {
       setError('Please fill in all fields');
       return;
     }
-    
+
     setLoading(true);
-    // Mock API call
-    setTimeout(() => {
+    try {
+      await signIn(email.trim(), password);
+      router.replace('/(tabs)/dashboard');
+    } catch (err: any) {
+      setError(err?.message || 'Invalid email or password');
+    } finally {
       setLoading(false);
-      if (email === 'error@test.com') {
-        setError('Invalid email or password');
-      } else {
-        router.push('/(tabs)/dashboard');
-      }
-    }, 1500);
+    }
   };
 
   return (

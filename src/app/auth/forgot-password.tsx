@@ -1,30 +1,58 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, TouchableOpacity } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Mail, ChevronLeft, AlertCircle, CheckCircle } from 'lucide-react-native';
+import { Mail, Lock, ChevronLeft, AlertCircle, CheckCircle } from 'lucide-react-native';
 import { Input } from '../../components/ui/Input';
 import { PrimaryButton } from '../../components/ui/PrimaryButton';
+import { authApi } from '../../lib/api';
 
 export default function ForgotPasswordScreen() {
   const router = useRouter();
   const [email, setEmail] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  const [resetDone, setResetDone] = useState(false);
   const [error, setError] = useState('');
 
-  const handleReset = () => {
+  const handleReset = async () => {
     setError('');
-    if (!email) {
+    if (!email.trim()) {
       setError('Please enter your email address');
       return;
     }
-    
+
     setLoading(true);
-    // Mock API call
-    setTimeout(() => {
-      setLoading(false);
+    try {
+      const res = await authApi.forgotPassword(email.trim());
+      if (res.resetToken) {
+        setResetToken(res.resetToken);
+      }
       setSent(true);
-    }, 1500);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to send reset instructions');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCompleteReset = async () => {
+    setError('');
+    if (!resetToken.trim() || newPassword.length < 8) {
+      setError('Enter the reset token and a password of at least 8 characters');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await authApi.resetPassword(resetToken.trim(), newPassword);
+      setResetDone(true);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to reset password');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -75,20 +103,64 @@ export default function ForgotPasswordScreen() {
                 </Text>
               </View>
             </>
-          ) : (
+          ) : !resetDone ? (
             <>
               <View style={styles.successIconCircle}>
                 <CheckCircle size={32} color="#22C55E" />
               </View>
-              
+
               <Text style={styles.title}>Check your email</Text>
               <Text style={styles.subtitle}>
                 We've sent password reset instructions to {email}
               </Text>
 
-              <PrimaryButton 
-                label="Back to Login" 
-                onPress={() => router.push('/auth/login')} 
+              <View style={[styles.form, { marginTop: 24 }]}>
+                <Input
+                  label="Reset token"
+                  placeholder="Paste reset token"
+                  value={resetToken}
+                  onChangeText={setResetToken}
+                  autoCapitalize="none"
+                />
+                <Input
+                  label="New password"
+                  placeholder="At least 8 characters"
+                  icon={<Lock size={18} color="#94A3B8" />}
+                  value={newPassword}
+                  onChangeText={setNewPassword}
+                  secureTextEntry
+                />
+              </View>
+
+              {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+              <PrimaryButton
+                label="Reset Password"
+                onPress={handleCompleteReset}
+                loading={loading}
+                style={{ marginTop: 24, width: '100%' }}
+              />
+
+              <PrimaryButton
+                label="Back to Login"
+                onPress={() => router.push('/auth/login')}
+                style={{ marginTop: 12, width: '100%', opacity: 0.85 }}
+              />
+            </>
+          ) : (
+            <>
+              <View style={styles.successIconCircle}>
+                <CheckCircle size={32} color="#22C55E" />
+              </View>
+
+              <Text style={styles.title}>Password updated</Text>
+              <Text style={styles.subtitle}>
+                Your password has been reset. You can now sign in with your new password.
+              </Text>
+
+              <PrimaryButton
+                label="Back to Login"
+                onPress={() => router.replace('/auth/login')}
                 style={{ marginTop: 32, width: '100%' }}
               />
             </>

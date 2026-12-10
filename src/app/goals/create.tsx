@@ -1,27 +1,75 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform, Modal, Pressable, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, Calendar, Target, Check } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
+import { exerciseApi, ExerciseItem, goalApi, GoalType } from '../../lib/api';
 
-const goalTypes = [
-  { id: "strength-pr", label: "Strength PR", desc: "Hit a new max weight", emoji: "🦍", color: "#4F46E5", unit: "kg", needsExercise: true, actionVerb: "Increase max weight" },
-  { id: "frequency", label: "Frequency", desc: "Workout consistency", emoji: "📅", color: "#22C55E", unit: "sessions", needsExercise: false, actionVerb: "Increase frequency" },
-  { id: "bodyweight", label: "Body Weight", desc: "Weight management", emoji: "⚖️", color: "#F97316", unit: "kg", needsExercise: false, actionVerb: "Change body weight" },
-  { id: "volume", label: "Volume", desc: "Total weight lifted", emoji: "📈", color: "#8B5CF6", unit: "kg", needsExercise: true, actionVerb: "Increase total volume" },
-  { id: "endurance", label: "Endurance", desc: "Reps or duration", emoji: "🫀", color: "#06B6D4", unit: "mins", needsExercise: true, actionVerb: "Increase endurance" },
+const goalTypes: Array<{
+  id: GoalType;
+  label: string;
+  desc: string;
+  emoji: string;
+  color: string;
+  unit: string;
+  needsExercise: boolean;
+  actionVerb: string;
+}> = [
+  { id: "lift_weight", label: "Strength PR", desc: "Hit a new max weight", emoji: "🦍", color: "#4F46E5", unit: "kg", needsExercise: true, actionVerb: "Increase max weight" },
+  { id: "workout_frequency", label: "Frequency", desc: "Workout consistency", emoji: "📅", color: "#22C55E", unit: "sessions", needsExercise: false, actionVerb: "Increase frequency" },
+  { id: "body_weight", label: "Body Weight", desc: "Weight management", emoji: "⚖️", color: "#F97316", unit: "kg", needsExercise: false, actionVerb: "Change body weight" },
 ];
 
 export default function CreateGoalScreen() {
   const router = useRouter();
-  const [selectedType, setSelectedType] = useState("strength-pr");
+  const [selectedType, setSelectedType] = useState<GoalType>("lift_weight");
+  const [exercises, setExercises] = useState<ExerciseItem[]>([]);
+  const [selectedExercise, setSelectedExercise] = useState<ExerciseItem | null>(null);
+  const [showExerciseModal, setShowExerciseModal] = useState(false);
   const [targetValue, setTargetValue] = useState("120");
-  const [currentValue, setCurrentValue] = useState("110");
+  const [currentValue, setCurrentValue] = useState("100");
   const [deadline, setDeadline] = useState("2027-01-31");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    exerciseApi
+      .list()
+      .then((res) => {
+        const list = res.data ?? [];
+        setExercises(list);
+        if (list.length > 0) setSelectedExercise(list[0]);
+      })
+      .catch(() => {});
+  }, []);
 
   const activeTypeInfo = goalTypes.find(t => t.id === selectedType) || goalTypes[0];
 
   const progressPercent = Math.min(100, (Number(currentValue) / Number(targetValue)) * 100) || 0;
+
+  const handleSave = async () => {
+    const currentNum = Number(currentValue);
+    const targetNum = Number(targetValue);
+    if (!Number.isFinite(currentNum) || !Number.isFinite(targetNum) || targetNum <= 0) {
+      Alert.alert('Invalid Values', 'Please enter valid numeric values.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await goalApi.create({
+        type: selectedType,
+        exerciseId: activeTypeInfo.needsExercise ? selectedExercise?.id : undefined,
+        currentValue: currentNum,
+        targetValue: targetNum,
+        completed: selectedType === 'body_weight' ? currentNum <= targetNum : currentNum >= targetNum,
+      });
+      router.back();
+    } catch (err: any) {
+      Alert.alert('Save Failed', err?.message || 'Could not create goal');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -34,8 +82,8 @@ export default function CreateGoalScreen() {
               <ChevronLeft size={28} color="#94A3B8" />
             </TouchableOpacity>
             <Text style={styles.headerTitle}>Create Goal</Text>
-            <TouchableOpacity style={styles.saveBtn} onPress={() => router.back()}>
-              <Text style={styles.saveBtnText}>Save</Text>
+            <TouchableOpacity style={[styles.saveBtn, saving && { opacity: 0.6 }]} onPress={handleSave} disabled={saving}>
+              <Text style={styles.saveBtnText}>{saving ? 'Saving...' : 'Save'}</Text>
             </TouchableOpacity>
           </View>
 
@@ -75,8 +123,10 @@ export default function CreateGoalScreen() {
           {activeTypeInfo.needsExercise && (
             <View style={styles.fieldSection}>
               <Text style={styles.fieldLabel}>Exercise</Text>
-              <TouchableOpacity style={styles.selectorBox}>
-                <Text style={styles.selectorText}>Bench Press</Text>
+              <TouchableOpacity style={styles.selectorBox} onPress={() => setShowExerciseModal(true)}>
+                <Text style={styles.selectorText}>
+                  {selectedExercise ? selectedExercise.name : 'Select an exercise (optional)'}
+                </Text>
                 <ChevronRight size={20} color="#94A3B8" />
               </TouchableOpacity>
             </View>
@@ -137,7 +187,7 @@ export default function CreateGoalScreen() {
             </View>
             <Text style={styles.previewText}>
               {activeTypeInfo.actionVerb} from <Text style={{ color: '#F8FAFC', fontWeight: '700' }}>{currentValue}{activeTypeInfo.unit}</Text> to <Text style={{ color: activeTypeInfo.color, fontWeight: '800' }}>{targetValue}{activeTypeInfo.unit}</Text>
-              {activeTypeInfo.needsExercise && ' on Bench Press'}
+              {activeTypeInfo.needsExercise && selectedExercise ? ` on ${selectedExercise.name}` : ''}
             </Text>
             <View style={styles.progressBarTrack}>
               <View style={[styles.progressBarFill, { width: `${progressPercent}%`, backgroundColor: activeTypeInfo.color }]} />
@@ -146,6 +196,29 @@ export default function CreateGoalScreen() {
 
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <Modal visible={showExerciseModal} transparent animationType="slide" onRequestClose={() => setShowExerciseModal(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' }}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowExerciseModal(false)} />
+          <View style={{ backgroundColor: '#1E293B', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, maxHeight: '60%' }}>
+            <Text style={{ fontSize: 18, fontWeight: '700', color: '#F8FAFC', marginBottom: 16 }}>Select Exercise</Text>
+            <ScrollView>
+              {exercises.map(ex => (
+                <TouchableOpacity
+                  key={ex.id}
+                  style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: 'rgba(248,250,252,0.08)' }}
+                  onPress={() => {
+                    setSelectedExercise(ex);
+                    setShowExerciseModal(false);
+                  }}
+                >
+                  <Text style={{ color: '#F8FAFC', fontSize: 15, fontWeight: '600' }}>{ex.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }

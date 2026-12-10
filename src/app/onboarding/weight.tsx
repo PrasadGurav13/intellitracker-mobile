@@ -5,11 +5,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { NumberSelector } from '../../components/ui/NumberSelector';
 import { PrimaryButton } from '../../components/ui/PrimaryButton';
 import { StepHeader } from '../../components/ui/StepHeader';
+import { useOnboarding } from '../../context/OnboardingContext';
 
 export default function OnboardingWeight() {
   const router = useRouter();
-  const [kg, setKg] = useState(75);
+  const { data, setWeightKg } = useOnboarding();
+  const [kg, setKg] = useState(data.weightKg);
   const [unit, setUnit] = useState<'kg' | 'lbs'>('kg');
+
+  const handleContinue = () => {
+    setWeightKg(kg);
+    router.push('/onboarding/experience');
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -47,7 +54,7 @@ export default function OnboardingWeight() {
         </View>
 
         <View style={styles.footer}>
-          <PrimaryButton label="Continue" onPress={() => router.push('/onboarding/experience')} />
+          <PrimaryButton label="Continue" onPress={handleContinue} />
         </View>
       </View>
     </SafeAreaView>

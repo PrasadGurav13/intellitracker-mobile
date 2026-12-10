@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { PrimaryButton } from '../../components/ui/PrimaryButton';
 import { StepHeader } from '../../components/ui/StepHeader';
+import { useOnboarding } from '../../context/OnboardingContext';
 
 const goalsList = [
   { id: 'strength', label: 'Build Strength', emoji: '🏋️‍♂️', color: '#4F46E5' },
@@ -17,10 +18,27 @@ const goalsList = [
 
 export default function OnboardingGoals() {
   const router = useRouter();
-  const [selected, setSelected] = useState<string[]>(['strength']);
+  const { data, setSelectedGoals, submitOnboarding } = useOnboarding();
+  const [selected, setSelected] = useState<string[]>(data.selectedGoals);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const toggle = (id: string) => {
     setSelected(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  };
+
+  const handleFinish = async () => {
+    setError('');
+    setLoading(true);
+    try {
+      setSelectedGoals(selected);
+      await submitOnboarding(selected);
+      router.replace('/(tabs)/dashboard');
+    } catch (err: any) {
+      setError(err?.message || 'Failed to save your profile');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -60,15 +78,17 @@ export default function OnboardingGoals() {
                     </View>
                   )}
                 </TouchableOpacity>
-              )
+              );
             })}
           </View>
         </ScrollView>
 
         <View style={styles.footer}>
+          {error ? <Text style={{ color: '#EF4444', textAlign: 'center', marginBottom: 12 }}>{error}</Text> : null}
           <PrimaryButton
             label="Let's Go! 🚀"
-            onPress={() => router.push('/(tabs)/dashboard')}
+            onPress={handleFinish}
+            loading={loading}
             disabled={selected.length === 0}
           />
         </View>
@@ -87,7 +107,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   card: {
-    width: '48%', // Approx half minus gap
+    width: '48%',
     alignItems: 'center',
     padding: 20,
     borderRadius: 18,
@@ -103,9 +123,7 @@ const styles = StyleSheet.create({
   },
   checkCircle: {
     position: 'absolute',
-    bottom: 12, // or near the label
-    // Wait, the design has it under the label. 
-    // Let's just put it below the label.
+    bottom: 12,
     marginTop: 8,
     width: 20, height: 20, borderRadius: 10,
     alignItems: 'center', justifyContent: 'center',

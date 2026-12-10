@@ -1,20 +1,15 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Award, Calendar, Check, ChevronLeft, Target, TrendingUp } from 'lucide-react-native';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 import { VictoryArea, VictoryAxis, VictoryChart, VictoryLine, VictoryScatter, VictoryTooltip, VictoryVoronoiContainer } from 'victory-native';
+import { goalApi, GoalItem } from '../../lib/api';
+import { formatGoalDisplay } from '../../lib/formatters';
 
-const goals = [
-  { id: "1", name: "Bench Press 100kg", type: "Strength PR", progress: 85, current: 105, target: 100, unit: "kg", color: "#4F46E5", daysLeft: 45, status: "on-track", emoji: "🦍", exercise: "Bench Press" },
-  { id: "2", name: "20 Workouts / Month", type: "Frequency", progress: 65, current: 13, target: 20, unit: "sessions", color: "#22C55E", daysLeft: 20, status: "on-track", emoji: "📅", exercise: null },
-  { id: "3", name: "Squat 160kg", type: "Strength PR", progress: 88, current: 145, target: 160, unit: "kg", color: "#8B5CF6", daysLeft: 7, status: "at-risk", emoji: "🦵", exercise: "Squat" },
-  { id: "4", name: "Lose 5kg Bodyweight", type: "Body Weight", progress: 60, current: 82, target: 80, unit: "kg", color: "#F97316", daysLeft: 45, status: "on-track", emoji: "⚖️", exercise: null },
-  { id: "5", name: "Deadlift 200kg", type: "Strength PR", progress: 100, current: 200, target: 200, unit: "kg", color: "#22C55E", daysLeft: 0, status: "completed", emoji: "🏆", exercise: "Deadlift" },
-];
-
-const getProgressData = (goal: any) => {
-  const isLossGoal = goal.type === "Body Weight";
+const getProgressData = (goal: ReturnType<typeof formatGoalDisplay>) => {
+  const isLossGoal = goal.typeLabel === "Body Weight";
   const start = isLossGoal ? goal.target * 1.15 : goal.target * 0.7;
   const data = [];
   const points = 6;
@@ -34,11 +29,50 @@ const getProgressData = (goal: any) => {
 };
 
 export default function GoalDetailScreen() {
-  const { id } = useLocalSearchParams();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const [rawGoal, setRawGoal] = useState<GoalItem | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  // Find goal or fallback to first
-  const goal = goals.find(g => g.id === id) || goals[0];
+  const loadGoal = useCallback(async () => {
+    if (!id) return;
+    setLoading(true);
+    setError('');
+    try {
+      const res = await goalApi.getById(id);
+      setRawGoal(res.data);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to load goal');
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    loadGoal();
+  }, [loadGoal]);
+
+  if (loading) {
+    return (
+      <SafeAreaView style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
+        <ActivityIndicator size="large" color="#4F46E5" />
+      </SafeAreaView>
+    );
+  }
+
+  if (error || !rawGoal) {
+    return (
+      <SafeAreaView style={[styles.container, { justifyContent: 'center', alignItems: 'center', padding: 24 }]}>
+        <Text style={{ color: '#EF4444', marginBottom: 16 }}>{error || 'Goal not found'}</Text>
+        <TouchableOpacity onPress={() => router.back()}>
+          <Text style={{ color: '#4F46E5', fontWeight: '700' }}>Go Back</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
+
+  const goal = formatGoalDisplay(rawGoal);
 
   const ringRadius = 40;
   const strokeWidth = 8;
@@ -46,7 +80,7 @@ export default function GoalDetailScreen() {
   const progressClamped = Math.max(0, Math.min(100, goal.progress));
   const strokeDashoffset = circumference - (circumference * progressClamped) / 100;
 
-  const isLossGoal = goal.type === "Body Weight";
+  const isLossGoal = goal.typeLabel === "Body Weight";
   const remainingValue = Math.max(0, isLossGoal ? goal.current - goal.target : goal.target - goal.current);
   const startValue = Math.round(isLossGoal ? goal.target * 1.15 : goal.target * 0.7);
   const improvement = Math.round(goal.current - startValue);
@@ -96,7 +130,7 @@ export default function GoalDetailScreen() {
                 { label: "Current", value: `${goal.current}${goal.unit}`, color: "#F8FAFC" },
                 { label: "Target", value: `${goal.target}${goal.unit}`, color: goal.color },
                 { label: "Remaining", value: `${remainingValue}${goal.unit}`, color: "#94A3B8" },
-                { label: "Days Left", value: `${goal.daysLeft}d`, color: "#F97316" },
+                { label: "Status", value: goal.completed ? "Done" : "Active", color: "#F97316" },
               ].map((s, i) => (
                 <View key={i} style={styles.metricBox}>
                   <Text style={styles.metricLabel}>{s.label}</Text>
@@ -239,7 +273,7 @@ const styles = StyleSheet.create({
 
   overviewContainer: { flexDirection: 'row', alignItems: 'center', gap: 20, paddingHorizontal: 8 },
   ringContainer: { position: 'relative', width: 100, height: 100 },
-  ringTextContainer: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  ringTextContainer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   ringPercent: { fontSize: 20, fontWeight: '900' },
 
   metricsGrid: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

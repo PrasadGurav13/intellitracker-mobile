@@ -1,8 +1,11 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, User, Bell, Shield, Moon, LogOut, Trash2 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
+import { useAuth } from '../../context/AuthContext';
+import { userApi } from '../../lib/api';
+import { storage, STORAGE_KEYS } from '../../lib/storage';
 
 function SettingRow({ icon, label, subtitle, value, onPress, color, danger }: any) {
   return (
@@ -21,11 +24,56 @@ function SettingRow({ icon, label, subtitle, value, onPress, color, danger }: an
 
 export default function SettingsScreen() {
   const router = useRouter();
+  const { signOut } = useAuth();
   const [pushNotifs, setPushNotifs] = useState(true);
   const [workoutReminders, setWorkoutReminders] = useState(true);
   const [prAlerts, setPrAlerts] = useState(true);
   const [publicProfile, setPublicProfile] = useState(false);
   const [isDark, setIsDark] = useState(true);
+
+  useEffect(() => {
+    const raw = storage.getString(STORAGE_KEYS.SETTINGS);
+    if (!raw) return;
+    try {
+      const saved = JSON.parse(raw);
+      if (typeof saved.pushNotifs === 'boolean') setPushNotifs(saved.pushNotifs);
+      if (typeof saved.workoutReminders === 'boolean') setWorkoutReminders(saved.workoutReminders);
+      if (typeof saved.prAlerts === 'boolean') setPrAlerts(saved.prAlerts);
+      if (typeof saved.publicProfile === 'boolean') setPublicProfile(saved.publicProfile);
+      if (typeof saved.isDark === 'boolean') setIsDark(saved.isDark);
+    } catch {
+      // Ignore malformed settings
+    }
+  }, []);
+
+  useEffect(() => {
+    storage.set(
+      STORAGE_KEYS.SETTINGS,
+      JSON.stringify({ pushNotifs, workoutReminders, prAlerts, publicProfile, isDark })
+    );
+  }, [pushNotifs, workoutReminders, prAlerts, publicProfile, isDark]);
+
+  const handleDeleteAccount = () => {
+    Alert.alert(
+      'Delete Account',
+      'Are you sure you want to permanently delete your account? This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await userApi.deleteMe();
+              signOut();
+            } catch (err: any) {
+              Alert.alert('Error', err?.message || 'Failed to delete account');
+            }
+          },
+        },
+      ]
+    );
+  };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -99,13 +147,14 @@ export default function SettingsScreen() {
               icon={<LogOut size={18} color="#EF4444" />}
               label="Sign Out"
               danger
-              onPress={() => router.push('/')}
+              onPress={signOut}
             />
             <SettingRow
               icon={<Trash2 size={18} color="#EF4444" />}
               label="Delete Account"
               subtitle="Permanently delete all data"
               danger
+              onPress={handleDeleteAccount}
             />
           </View>
 

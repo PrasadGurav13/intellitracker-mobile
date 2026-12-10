@@ -1,34 +1,74 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, TouchableOpacity } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Mail, Lock, User, Eye, EyeOff, ChevronLeft } from 'lucide-react-native';
+import { Mail, Lock, User, Phone, Eye, EyeOff, ChevronLeft } from 'lucide-react-native';
 import { Input } from '../../components/ui/Input';
 import { PrimaryButton } from '../../components/ui/PrimaryButton';
+import { useAuth } from '../../context/AuthContext';
+
+function getPasswordStrength(pw: string) {
+  let score = 0;
+  if (pw.length >= 8) score += 1;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
+  if (/\d/.test(pw)) score += 1;
+  if (/[^A-Za-z0-9]/.test(pw)) score += 1;
+
+  if (score <= 1) return { score, label: 'Weak', color: '#EF4444' };
+  if (score === 2) return { score, label: 'Medium strength', color: '#F97316' };
+  if (score === 3) return { score, label: 'Strong', color: '#22C55E' };
+  return { score, label: 'Very strong', color: '#22C55E' };
+}
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const { signUp } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [mobileNo, setMobileNo] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
-  
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleRegister = () => {
+  const strength = useMemo(() => getPasswordStrength(password), [password]);
+
+  const handleRegister = async () => {
     setError('');
-    if (!name || !email || !password) {
+    const trimmedName = name.trim();
+    const cleanPhone = mobileNo.replace(/\D/g, '');
+    if (!trimmedName || !email.trim() || !cleanPhone || !password) {
       setError('Please fill in all fields');
       return;
     }
-    
+    if (cleanPhone.length !== 10) {
+      setError('Mobile number must be 10 digits');
+      return;
+    }
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters long');
+      return;
+    }
+
+    const parts = trimmedName.split(/\s+/);
+    const firstName = parts[0];
+    const lastName = parts.slice(1).join(' ') || undefined;
+
     setLoading(true);
-    // Mock API call
-    setTimeout(() => {
+    try {
+      await signUp({
+        firstName,
+        lastName,
+        email: email.trim(),
+        mobileNo: cleanPhone,
+        password,
+      });
+      router.replace('/onboarding');
+    } catch (err: any) {
+      setError(err?.message || 'Registration failed');
+    } finally {
       setLoading(false);
-      // Registration complete, navigate to onboarding flow
-      router.push('/onboarding');
-    }, 1500);
+    }
   };
 
   return (
@@ -45,29 +85,39 @@ export default function RegisterScreen() {
         </View>
 
         <View style={styles.form}>
-          <Input 
-            label="Full name" 
-            placeholder="Alex Johnson" 
-            icon={<User size={18} color="#94A3B8" />} 
+          <Input
+            label="Full name"
+            placeholder="Alex Johnson"
+            icon={<User size={18} color="#94A3B8" />}
             value={name}
             onChangeText={setName}
           />
 
-          <Input 
-            label="Email address" 
-            placeholder="you@example.com" 
-            icon={<Mail size={18} color="#94A3B8" />} 
+          <Input
+            label="Email address"
+            placeholder="you@example.com"
+            icon={<Mail size={18} color="#94A3B8" />}
             value={email}
             onChangeText={setEmail}
             keyboardType="email-address"
             autoCapitalize="none"
           />
-          
-          <Input 
-            label="Password" 
-            placeholder="At least 8 characters" 
+
+          <Input
+            label="Mobile number"
+            placeholder="10-digit mobile number"
+            icon={<Phone size={18} color="#94A3B8" />}
+            value={mobileNo}
+            onChangeText={setMobileNo}
+            keyboardType="phone-pad"
+            maxLength={10}
+          />
+
+          <Input
+            label="Password"
+            placeholder="At least 8 characters"
             secureTextEntry={!showPw}
-            icon={<Lock size={18} color="#94A3B8" />} 
+            icon={<Lock size={18} color="#94A3B8" />}
             value={password}
             onChangeText={setPassword}
             trailing={
@@ -76,16 +126,23 @@ export default function RegisterScreen() {
               </TouchableOpacity>
             }
           />
-          
-          {/* Password strength indicator mock */}
-          <View style={styles.strengthContainer}>
-            <View style={styles.strengthBars}>
-              {[1, 2, 3, 4].map(i => (
-                <View key={i} style={[styles.strengthBar, { backgroundColor: i <= 2 ? '#F97316' : '#263348' }]} />
-              ))}
+
+          {password.length > 0 && (
+            <View style={styles.strengthContainer}>
+              <View style={styles.strengthBars}>
+                {[1, 2, 3, 4].map(i => (
+                  <View
+                    key={i}
+                    style={[
+                      styles.strengthBar,
+                      { backgroundColor: i <= strength.score ? strength.color : '#263348' },
+                    ]}
+                  />
+                ))}
+              </View>
+              <Text style={[styles.strengthText, { color: strength.color }]}>{strength.label}</Text>
             </View>
-            <Text style={styles.strengthText}>Medium strength</Text>
-          </View>
+          )}
         </View>
 
         {error ? <Text style={styles.errorText}>{error}</Text> : null}

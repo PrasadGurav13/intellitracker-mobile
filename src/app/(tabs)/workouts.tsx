@@ -1,27 +1,92 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Search, Filter, Plus, ChevronRight, MoreHorizontal, Dumbbell, TrendingUp, Clock } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
-
-const workouts = [
-  { id: "1", name: "Upper Body Push", date: "Today", duration: "52 min", exercises: 6, sets: 18, volume: "7,600 kg", emoji: "🏋️‍♂️" },
-  { id: "2", name: "Leg Day", date: "Yesterday", duration: "68 min", exercises: 8, sets: 22, volume: "13,200 kg", emoji: "🦵" },
-  { id: "3", name: "Back & Biceps", date: "Dec 8", duration: "45 min", exercises: 7, sets: 16, volume: "9,800 kg", emoji: "💪" },
-  { id: "4", name: "Cardio Session", date: "Dec 7", duration: "35 min", exercises: 3, sets: 0, volume: "—", emoji: "🏃‍♂️" },
-  { id: "5", name: "Shoulder & Triceps", date: "Dec 5", duration: "50 min", exercises: 7, sets: 20, volume: "6,400 kg", emoji: "🎯" },
-  { id: "6", name: "Full Body", date: "Dec 3", duration: "72 min", exercises: 10, sets: 28, volume: "15,800 kg", emoji: "🔥" },
-];
+import { Search, Filter, Plus, MoreHorizontal, Dumbbell, TrendingUp, Clock } from 'lucide-react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { workoutApi, WorkoutItem } from '../../lib/api';
+import { computeWorkoutStats, formatVolume } from '../../lib/formatters';
 
 const filterTabs = ["All", "This Week", "This Month", "Strength", "Cardio"];
 
 export default function WorkoutsScreen() {
   const [activeFilter, setActiveFilter] = useState("All");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [workouts, setWorkouts] = useState<WorkoutItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
   const router = useRouter();
+
+  const loadWorkouts = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setError("");
+    try {
+      const res = await workoutApi.list();
+      setWorkouts(res.data ?? []);
+    } catch (err: any) {
+      setError(err?.message || "Failed to load workouts");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadWorkouts();
+    }, [loadWorkouts])
+  );
+
+  const { filteredWorkouts, thisMonthCount, avgDuration } = useMemo(() => {
+    const now = new Date();
+    const weekAgo = new Date(now);
+    weekAgo.setDate(now.getDate() - 7);
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+
+    let monthCount = 0;
+    let totalMins = 0;
+
+    const enriched = workouts.map((w) => {
+      const stats = computeWorkoutStats(w);
+      const d = new Date(w.date);
+      if (d >= monthStart) monthCount += 1;
+      totalMins += Math.round(stats.totalDurationSec / 60) || Math.max(15, stats.totalSets * 3);
+      return { workout: w, stats, dateObj: d };
+    });
+
+    const filtered = enriched.filter(({ stats, dateObj, workout }) => {
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        const matchesTitle = stats.title.toLowerCase().includes(q);
+        const matchesEx = (workout.exercises ?? []).some((e) =>
+          e.exercise?.name?.toLowerCase().includes(q)
+        );
+        if (!matchesTitle && !matchesEx) return false;
+      }
+      if (activeFilter === "This Week") return dateObj >= weekAgo;
+      if (activeFilter === "This Month") return dateObj >= monthStart;
+      if (activeFilter === "Strength") return stats.totalVolumeKg > 0;
+      if (activeFilter === "Cardio") return stats.totalVolumeKg === 0;
+      return true;
+    });
+
+    return {
+      filteredWorkouts: filtered,
+      thisMonthCount: monthCount,
+      avgDuration: workouts.length > 0 ? Math.round(totalMins / workouts.length) : 0,
+    };
+  }, [workouts, searchQuery, activeFilter]);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => loadWorkouts(true)} tintColor="#4F46E5" />
+        }
+      >
         
         {/* Header */}
         <View style={styles.header}>
@@ -35,10 +100,12 @@ export default function WorkoutsScreen() {
         {/* Search */}
         <View style={styles.searchContainer}>
           <Search size={18} color="#94A3B8" />
-          <TextInput 
+          <TextInput
             style={styles.searchInput}
             placeholder="Search workouts..."
             placeholderTextColor="#94A3B8"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
           />
           <Filter size={18} color="#94A3B8" />
         </View>
@@ -69,9 +136,9 @@ export default function WorkoutsScreen() {
         {/* Stats summary */}
         <View style={styles.statsRow}>
           {[
-            { label: "Total", value: "48", unit: "workouts" },
-            { label: "Avg Duration", value: "54", unit: "minutes" },
-            { label: "This Month", value: "12", unit: "sessions" },
+            { label: "Total", value: String(workouts.length), unit: "workouts" },
+            { label: "Avg Duration", value: String(avgDuration), unit: "minutes" },
+            { label: "This Month", value: String(thisMonthCount), unit: "sessions" },
           ].map(s => (
             <View key={s.label} style={styles.statBox}>
               <Text style={styles.statBoxValue}>{s.value}</Text>
@@ -80,46 +147,64 @@ export default function WorkoutsScreen() {
           ))}
         </View>
 
+        {loading && workouts.length === 0 ? (
+          <View style={{ padding: 24, alignItems: 'center' }}>
+            <ActivityIndicator color="#4F46E5" />
+          </View>
+        ) : null}
+
+        {error ? (
+          <TouchableOpacity onPress={() => loadWorkouts()} style={{ padding: 16, alignItems: 'center' }}>
+            <Text style={{ color: '#EF4444' }}>{error} — Tap to retry</Text>
+          </TouchableOpacity>
+        ) : null}
+
         {/* Workout list */}
         <View style={styles.listContainer}>
-          {workouts.map(w => (
-            <TouchableOpacity 
-              key={w.id} 
-              style={styles.workoutCard}
-              onPress={() => router.push(`/workout/${w.id}`)}
-            >
-              <View style={styles.emojiBox}>
-                <Text style={styles.emojiText}>{w.emoji}</Text>
-              </View>
-
-              <View style={styles.workoutBody}>
-                <View style={styles.workoutHeaderRow}>
-                  <View>
-                    <Text style={styles.workoutName}>{w.name}</Text>
-                    <Text style={styles.workoutSubtitle}>{w.date} • {w.duration}</Text>
-                  </View>
-                  <TouchableOpacity>
-                    <MoreHorizontal size={20} color="#94A3B8" />
-                  </TouchableOpacity>
+          {!loading && filteredWorkouts.length === 0 ? (
+            <View style={{ padding: 24, alignItems: 'center' }}>
+              <Text style={{ color: '#94A3B8' }}>No workouts found. Tap Log to add one!</Text>
+            </View>
+          ) : (
+            filteredWorkouts.map(({ workout, stats }) => (
+              <TouchableOpacity
+                key={workout.id}
+                style={styles.workoutCard}
+                onPress={() => router.push(`/workout/${workout.id}`)}
+              >
+                <View style={styles.emojiBox}>
+                  <Text style={styles.emojiText}>🏋️‍♂️</Text>
                 </View>
 
-                <View style={styles.workoutStatsRow}>
-                  <View style={styles.miniStat}>
-                    <Dumbbell size={12} color="#94A3B8" />
-                    <Text style={styles.miniStatText}>{w.exercises} exercises</Text>
+                <View style={styles.workoutBody}>
+                  <View style={styles.workoutHeaderRow}>
+                    <View>
+                      <Text style={styles.workoutName}>{stats.title}</Text>
+                      <Text style={styles.workoutSubtitle}>{stats.formattedDate} • {stats.formattedDuration}</Text>
+                    </View>
+                    <TouchableOpacity onPress={() => router.push(`/workout/${workout.id}`)}>
+                      <MoreHorizontal size={20} color="#94A3B8" />
+                    </TouchableOpacity>
                   </View>
-                  <View style={styles.miniStat}>
-                    <TrendingUp size={12} color="#94A3B8" />
-                    <Text style={styles.miniStatText}>{w.sets > 0 ? `${w.sets} sets` : "Cardio"}</Text>
-                  </View>
-                  <View style={styles.miniStat}>
-                    <Clock size={12} color="#94A3B8" />
-                    <Text style={styles.miniStatText}>{w.volume}</Text>
+
+                  <View style={styles.workoutStatsRow}>
+                    <View style={styles.miniStat}>
+                      <Dumbbell size={12} color="#94A3B8" />
+                      <Text style={styles.miniStatText}>{stats.exerciseCount} exercises</Text>
+                    </View>
+                    <View style={styles.miniStat}>
+                      <TrendingUp size={12} color="#94A3B8" />
+                      <Text style={styles.miniStatText}>{stats.totalSets > 0 ? `${stats.totalSets} sets` : "Cardio"}</Text>
+                    </View>
+                    <View style={styles.miniStat}>
+                      <Clock size={12} color="#94A3B8" />
+                      <Text style={styles.miniStatText}>{formatVolume(stats.totalVolumeKg)}</Text>
+                    </View>
                   </View>
                 </View>
-              </View>
-            </TouchableOpacity>
-          ))}
+              </TouchableOpacity>
+            ))
+          )}
         </View>
 
         {/* Load more */}
