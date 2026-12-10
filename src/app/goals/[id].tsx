@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Award, Calendar, Check, ChevronLeft, Target, TrendingUp } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 import { VictoryArea, VictoryAxis, VictoryChart, VictoryLine, VictoryScatter, VictoryTooltip, VictoryVoronoiContainer } from 'victory-native';
@@ -32,6 +32,8 @@ export default function GoalDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const [rawGoal, setRawGoal] = useState<GoalItem | null>(null);
+  const [progressInput, setProgressInput] = useState('');
+  const [updating, setUpdating] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -42,12 +44,35 @@ export default function GoalDetailScreen() {
     try {
       const res = await goalApi.getById(id);
       setRawGoal(res.data);
+      if (res.data) {
+        setProgressInput(String(res.data.currentValue));
+      }
     } catch (err: any) {
       setError(err?.message || 'Failed to load goal');
     } finally {
       setLoading(false);
     }
   }, [id]);
+
+  const handleUpdateGoal = async (nextCurrent: number, nextCompleted: boolean) => {
+    if (!rawGoal) return;
+    setUpdating(true);
+    try {
+      const res = await goalApi.update(rawGoal.id, {
+        type: rawGoal.type,
+        exerciseId: rawGoal.exerciseId ?? undefined,
+        targetValue: rawGoal.targetValue,
+        currentValue: nextCurrent,
+        completed: nextCompleted,
+      });
+      setRawGoal(res.data);
+      setProgressInput(String(res.data.currentValue));
+    } catch (err: any) {
+      Alert.alert('Update Failed', err?.message || 'Could not update goal');
+    } finally {
+      setUpdating(false);
+    }
+  };
 
   useEffect(() => {
     loadGoal();
@@ -207,7 +232,51 @@ export default function GoalDetailScreen() {
                     style={{ data: { fill: goal.color, stroke: "#1E293B", strokeWidth: 2 } }}
                   />
                 </VictoryChart>
-              </ScrollView>
+                {/* Update Progress */}
+        <View style={styles.statsSection}>
+          <Text style={styles.sectionTitle}>Update Progress</Text>
+          <View style={styles.updateCard}>
+            <View style={styles.updateRow}>
+              <TextInput
+                style={styles.updateInput}
+                value={progressInput}
+                onChangeText={setProgressInput}
+                keyboardType="numeric"
+                placeholder="Current value"
+                placeholderTextColor="#64748B"
+              />
+              <Text style={styles.updateUnit}>{goal.unit}</Text>
+              <TouchableOpacity
+                style={[styles.updateBtn, { backgroundColor: goal.color }, updating && { opacity: 0.6 }]}
+                disabled={updating}
+                onPress={() => {
+                  const val = Number(progressInput);
+                  if (!Number.isFinite(val) || val < 0) {
+                    Alert.alert('Invalid Value', 'Please enter a valid number.');
+                    return;
+                  }
+                  const autoDone = isLossGoal ? val <= goal.target : val >= goal.target;
+                  handleUpdateGoal(val, autoDone);
+                }}
+              >
+                <Text style={styles.updateBtnText}>{updating ? 'Saving...' : 'Update'}</Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.completeBtn, rawGoal.completed && styles.completeBtnActive]}
+              disabled={updating}
+              onPress={() => handleUpdateGoal(rawGoal.currentValue, !rawGoal.completed)}
+            >
+              <Check size={16} color={rawGoal.completed ? '#22C55E' : '#F8FAFC'} />
+              <Text style={[styles.completeBtnText, rawGoal.completed && { color: '#22C55E' }]}>
+                {rawGoal.completed ? 'Completed (Tap to Reopen)' : 'Mark as Completed'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+      </ScrollView>
             </View>
           </View>
         </View>
@@ -251,6 +320,50 @@ export default function GoalDetailScreen() {
               <Text style={styles.milestoneDate}>{m.date}</Text>
             </View>
           ))}
+        </View>
+
+        {/* Update Progress */}
+        <View style={styles.statsSection}>
+          <Text style={styles.sectionTitle}>Update Progress</Text>
+          <View style={styles.updateCard}>
+            <View style={styles.updateRow}>
+              <TextInput
+                style={styles.updateInput}
+                value={progressInput}
+                onChangeText={setProgressInput}
+                keyboardType="numeric"
+                placeholder="Current value"
+                placeholderTextColor="#64748B"
+              />
+              <Text style={styles.updateUnit}>{goal.unit}</Text>
+              <TouchableOpacity
+                style={[styles.updateBtn, { backgroundColor: goal.color }, updating && { opacity: 0.6 }]}
+                disabled={updating}
+                onPress={() => {
+                  const val = Number(progressInput);
+                  if (!Number.isFinite(val) || val < 0) {
+                    Alert.alert('Invalid Value', 'Please enter a valid number.');
+                    return;
+                  }
+                  const autoDone = isLossGoal ? val <= goal.target : val >= goal.target;
+                  handleUpdateGoal(val, autoDone);
+                }}
+              >
+                <Text style={styles.updateBtnText}>{updating ? 'Saving...' : 'Update'}</Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.completeBtn, rawGoal.completed && styles.completeBtnActive]}
+              disabled={updating}
+              onPress={() => handleUpdateGoal(rawGoal.currentValue, !rawGoal.completed)}
+            >
+              <Check size={16} color={rawGoal.completed ? '#22C55E' : '#F8FAFC'} />
+              <Text style={[styles.completeBtnText, rawGoal.completed && { color: '#22C55E' }]}>
+                {rawGoal.completed ? 'Completed (Tap to Reopen)' : 'Mark as Completed'}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
       </ScrollView>
@@ -318,5 +431,68 @@ const styles = StyleSheet.create({
   milestoneCheckDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(248,250,252,0.08)' },
   milestoneLabel: { flex: 1, fontSize: 14, color: '#94A3B8', fontWeight: '500' },
   milestoneLabelAchieved: { color: '#F8FAFC', fontWeight: '600' },
-  milestoneDate: { fontSize: 12, color: '#94A3B8' }
+  milestoneDate: { fontSize: 12, color: '#94A3B8' },
+
+  updateCard: {
+    padding: 16,
+    borderRadius: 16,
+    backgroundColor: '#1E293B',
+    borderWidth: 1.5,
+    borderColor: 'rgba(248,250,252,0.08)',
+    gap: 12,
+  },
+  updateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  updateInput: {
+    flex: 1,
+    height: 44,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: '#0F172A',
+    borderWidth: 1,
+    borderColor: 'rgba(248,250,252,0.1)',
+    color: '#F8FAFC',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  updateUnit: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#94A3B8',
+  },
+  updateBtn: {
+    height: 44,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  updateBtnText: {
+    color: '#FFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  completeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: 'rgba(248,250,252,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(248,250,252,0.1)',
+  },
+  completeBtnActive: {
+    backgroundColor: 'rgba(34,197,94,0.12)',
+    borderColor: 'rgba(34,197,94,0.35)',
+  },
+  completeBtnText: {
+    color: '#F8FAFC',
+    fontSize: 14,
+    fontWeight: '600',
+  },
 });

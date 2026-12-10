@@ -92,7 +92,7 @@ export default function ProfileScreen() {
         >
           <View style={styles.headerTop}>
             <Text style={styles.headerTitle}>Profile</Text>
-            <TouchableOpacity onPress={() => router.push('/settings')} style={styles.iconBtn}>
+            <TouchableOpacity onPress={() => router.push('/settings/edit-profile' as any)} style={styles.iconBtn}>
               <Edit3 size={20} color="#94A3B8" />
             </TouchableOpacity>
           </View>

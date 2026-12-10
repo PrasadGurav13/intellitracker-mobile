@@ -93,8 +93,9 @@ export default function SettingsScreen() {
             <SettingRow
               icon={<User size={18} color="#4F46E5" />}
               label="Edit Profile"
-              subtitle="Name, photo, bio"
+              subtitle="Name, physical stats, level"
               color="#4F46E5"
+              onPress={() => router.push('/settings/edit-profile' as any)}
             />
             <SettingRow
               icon={<Shield size={18} color="#8B5CF6" />}
