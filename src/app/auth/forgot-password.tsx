@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, TouchableOpacity } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Mail, Lock, ChevronLeft, AlertCircle, CheckCircle } from 'lucide-react-native';
 import { Input } from '../../components/ui/Input';
@@ -55,13 +56,22 @@ export default function ForgotPasswordScreen() {
     }
   };
 
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/auth/login');
+    }
+  };
+
   return (
-    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <ChevronLeft size={20} color="#94A3B8" />
-          <Text style={styles.backText}>Back</Text>
-        </TouchableOpacity>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+          <TouchableOpacity style={styles.backButton} onPress={handleBack} hitSlop={10}>
+            <ChevronLeft size={20} color="#94A3B8" />
+            <Text style={styles.backText}>Back</Text>
+          </TouchableOpacity>
 
         <View style={styles.content}>
           {!sent ? (
@@ -167,14 +177,15 @@ export default function ForgotPasswordScreen() {
           )}
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0F172A' },
-  scrollContent: { flexGrow: 1, padding: 24, paddingTop: Platform.OS === 'ios' ? 60 : 24 },
-  backButton: { flexDirection: 'row', alignItems: 'center', marginBottom: 24 },
+  scrollContent: { flexGrow: 1, padding: 24, paddingTop: 12 },
+  backButton: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', paddingVertical: 8, paddingRight: 16, marginBottom: 16 },
   backText: { color: '#94A3B8', fontSize: 16, marginLeft: 4 },
   
   content: {

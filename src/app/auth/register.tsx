@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, TouchableOpacity } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Mail, Lock, User, Phone, Eye, EyeOff, ChevronLeft } from 'lucide-react-native';
 import { Input } from '../../components/ui/Input';
@@ -71,13 +72,22 @@ export default function RegisterScreen() {
     }
   };
 
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/welcome');
+    }
+  };
+
   return (
-    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <ChevronLeft size={20} color="#94A3B8" />
-          <Text style={styles.backText}>Back</Text>
-        </TouchableOpacity>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+          <TouchableOpacity style={styles.backButton} onPress={handleBack} hitSlop={10}>
+            <ChevronLeft size={20} color="#94A3B8" />
+            <Text style={styles.backText}>Back</Text>
+          </TouchableOpacity>
 
         <View style={styles.header}>
           <Text style={styles.title}>Create account</Text>
@@ -149,16 +159,22 @@ export default function RegisterScreen() {
 
         <View style={styles.footer}>
           <PrimaryButton label="Sign Up" onPress={handleRegister} loading={loading} />
+          <TouchableOpacity style={styles.loginLink} onPress={() => router.push('/auth/login')}>
+            <Text style={styles.loginLinkText}>
+              Already have an account? <Text style={styles.loginLinkAccent}>Sign In</Text>
+            </Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0F172A' },
-  scrollContent: { flexGrow: 1, padding: 24, paddingTop: Platform.OS === 'ios' ? 60 : 24 },
-  backButton: { flexDirection: 'row', alignItems: 'center', marginBottom: 24 },
+  scrollContent: { flexGrow: 1, padding: 24, paddingTop: 12 },
+  backButton: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', paddingVertical: 8, paddingRight: 16, marginBottom: 16 },
   backText: { color: '#94A3B8', fontSize: 16, marginLeft: 4 },
   header: { marginBottom: 28 },
   title: { fontSize: 28, fontWeight: '800', color: '#F8FAFC', marginBottom: 6, letterSpacing: -0.5 },
@@ -170,4 +186,7 @@ const styles = StyleSheet.create({
   strengthText: { fontSize: 12, color: '#F97316' },
   errorText: { color: '#EF4444', textAlign: 'center', marginTop: 16 },
   footer: { marginTop: 32 },
+  loginLink: { alignItems: 'center', marginTop: 20, paddingVertical: 8 },
+  loginLinkText: { color: '#94A3B8', fontSize: 14 },
+  loginLinkAccent: { color: '#6366F1', fontWeight: '700' },
 });

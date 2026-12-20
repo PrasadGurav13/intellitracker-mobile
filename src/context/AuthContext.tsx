@@ -84,24 +84,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
-    const bootstrap = async () => {
-      const storedToken = storage.getString(STORAGE_KEYS.AUTH_TOKEN);
-      if (storedToken) {
-        try {
-          const res = await userApi.getMe();
+    const storedToken = storage.getString(STORAGE_KEYS.AUTH_TOKEN);
+    setIsLoading(false);
+
+    if (storedToken) {
+      userApi
+        .getMe()
+        .then((res) => {
           if (mounted && res?.data) {
             storage.set(STORAGE_KEYS.AUTH_USER, JSON.stringify(res.data));
             setUser(res.data);
           }
-        } catch {
+        })
+        .catch(() => {
           // 401 is handled by unauthorizedHandler; keep cached user on network error
-        }
-      }
-      if (mounted) {
-        setIsLoading(false);
-      }
-    };
-    bootstrap();
+        });
+    }
     return () => {
       mounted = false;
     };
